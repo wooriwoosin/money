@@ -475,7 +475,7 @@
        style="text-decoration:none;background:var(--accent);color:#fff;border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 확장앱</a>
     <a href="workline_bookmarklet.txt" download
        style="text-decoration:none;background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 북마크</a>
-    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.4 · 2026-11-30</span>
+    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.5 · 2026-12-10</span>
   </div>
   <div class="date-badge" id="todayBadge" style="margin-left:12px;">TODAY: ----</div>
 </header>
@@ -1900,6 +1900,16 @@ function processAndGenerate() {
   state.filtered = result;
   state.warns    = warnRows;
   state.excluded = excluded;
+  // [개통상태확인]: 개통완료 아닌데 지급예정 반영된 건 → 경고 목록에 별도 표시 (이체 파일엔 미포함)
+  state.statusCheck = excluded
+    .filter(e => e.reason && e.reason.indexOf('[개통상태확인]') === 0)
+    .map(e => ({
+      source: e.source === '자점' ? 'jajeom' : e.source === '협력' ? 'hyeomnyeok' : 'gaetong',
+      고객명: cleanName(e.row['고객명']) || s(e.row['고객명']).trim() || s(e.row['사은품예금주']).trim(),
+      상품명: s(e.row['상품명']).trim(),
+      협력점: (s(e.row['협력점']) || s(e.row['접점코드'])).trim(),
+      warnings: [{ type: '개통상태확인', msg: `개통상태 '${s(e.row['개통상태']).trim()||'없음'}'인데 지급예정일(${s(e.row['지급예정']).trim().slice(0,10)}) 반영됨 — 이체 제외, 확인요` }],
+    }));
   // 대성 건은 result 안에 source='daesung' OR 상부점='대성'으로 포함
   state.daesungFiltered = result.filter(r => r.상부점 === '대성');
   dbgLog(`[대성] ${state.daesungFiltered.length}건 포함`);
@@ -1912,7 +1922,8 @@ function processAndGenerate() {
   renderExcluded();
 
   const msg = document.getElementById('generateMsg');
-  msg.textContent = `총 ${result.length}건 추출 (경고 ${warnRows.length}건)`;
+  msg.textContent = `총 ${result.length}건 추출 (경고 ${warnRows.length}건` +
+    (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') + `)`;
   msg.className = 'msg-text' + (warnRows.length > 0 ? ' err' : ' ok');
   document.getElementById('btnDownload').disabled = result.length === 0;
   } catch(err) {
@@ -1942,8 +1953,8 @@ function renderExcluded() {
   section.style.display = 'block';
   countEl.textContent = `${excluded.length}건`;
 
-  // 🚨 지급예정일 반영됐으나 개통 미완료(접수완료·해지철회·취소 등) — 제외 섹션 접혀있어도 항상 보이게
-  const jigeupBad = excluded.filter(e => /지급예정 반영\+개통미완료/.test(e.reason));
+  // 🚨 [개통상태확인] 지급예정 반영됐으나 개통 미완료(접수완료·해지철회·취소 등) — 제외 섹션 접혀있어도 항상 보이게
+  const jigeupBad = excluded.filter(e => e.reason && e.reason.indexOf('[개통상태확인]') === 0);
   const jigeupAlertEl = document.getElementById('jigeupAlert');
   if (jigeupAlertEl) {
     if (jigeupBad.length) {
@@ -1955,7 +1966,7 @@ function renderExcluded() {
                   <b>${nm || '-'}</b> · 개통상태 <b style="color:var(--red)">${st || '없음'}</b> · 지급예정 ${jg} · <span style="color:var(--text2)">${e.source}</span></div>`;
       }).join('');
       jigeupAlertEl.innerHTML = `<div class="alert alert-red" style="display:block;margin-bottom:10px">
-        <div style="font-weight:700;margin-bottom:4px">🚨 지급예정일 반영됐으나 개통 미완료 — ${jigeupBad.length}건 (확인 필요)</div>
+        <div style="font-weight:700;margin-bottom:4px">🚨 [개통상태확인] 지급예정 반영됐으나 개통 미완료 — ${jigeupBad.length}건 (이체 제외, 확인 필요)</div>
         ${list}</div>`;
     } else {
       jigeupAlertEl.innerHTML = '';
@@ -2176,7 +2187,7 @@ function filterCommon(row) {
     const jigeup = s(row['지급예정']).trim();
     const hasJigeup = jigeup && jigeup !== '-' && jigeup !== '0';
     if (hasJigeup)
-      return `⚠️지급예정 반영+개통미완료 (${gaetong||'없음'}) — 확인필요`;
+      return `[개통상태확인] 지급예정 반영됐으나 개통미완료 (${gaetong||'없음'})`;
     return `개통상태 미완료 (${gaetong||'없음'})`;
   }
 
@@ -2213,6 +2224,8 @@ function renderPreview() {
 
   const data = state.filtered;
   const warns = state.warns;
+  const statusCheck = state.statusCheck || [];
+  const allWarns = warns.concat(statusCheck);
 
   const cnt = {
     jajeom: data.filter(r=>r.source==='jajeom').length,
@@ -2241,7 +2254,7 @@ function renderPreview() {
     </div>
     <div class="stat-box">
       <div class="stat-label">⚠️ 경고</div>
-      <div class="stat-value ${warns.length>0?'red':'green'}">${warns.length}</div>
+      <div class="stat-value ${allWarns.length>0?'red':'green'}">${allWarns.length}</div>
       <div class="stat-sub">수기 확인 필요</div>
     </div>
     <div class="stat-box">
@@ -2251,17 +2264,20 @@ function renderPreview() {
     </div>
   `;
 
-  // 경고 섹션
+  // 경고 섹션 (파일 포함 경고 + [개통상태확인] 제외건)
   const warnSection = document.getElementById('warnSection');
-  if (warns.length > 0) {
+  if (allWarns.length > 0) {
     warnSection.style.display = 'block';
     document.getElementById('warnSummary').innerHTML =
-      `⚠️ 아래 <b>${warns.length}건</b>에서 확인이 필요합니다. 대량이체 파일에는 포함되나 수기 검토 후 처리하세요.`;
+      `⚠️ 확인 필요 <b>${allWarns.length}건</b> — 대량이체 포함 ${warns.length}건` +
+      (statusCheck.length ? ` · <b style="color:var(--red)">[개통상태확인] ${statusCheck.length}건 (이체 제외)</b>` : '') +
+      `. 수기 검토 후 처리하세요.`;
 
     const srcLabel = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통' };
-    document.getElementById('warnTbody').innerHTML = warns.map(r => {
+    document.getElementById('warnTbody').innerHTML = allWarns.map(r => {
       const warnBadges = r.warnings.map(w => {
-        const cls = w.type === '개통기한 초과'     ? 'badge-red' :
+        const cls = w.type === '개통상태확인'      ? 'badge-red' :
+                   w.type === '개통기한 초과'     ? 'badge-red' :
                    w.type === '접점코드 오류'      ? 'badge-red' :
                    w.type === '대성 지급완료 오류'  ? 'badge-red' :
                    w.type === '입금정보 공란'       ? 'badge-red' :
