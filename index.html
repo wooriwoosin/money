@@ -475,7 +475,7 @@
        style="text-decoration:none;background:var(--accent);color:#fff;border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 확장앱</a>
     <a href="workline_bookmarklet.txt" download
        style="text-decoration:none;background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 북마크</a>
-    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.5 · 2026-12-10</span>
+    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.6 · 2026-12-11</span>
   </div>
   <div class="date-badge" id="todayBadge" style="margin-left:12px;">TODAY: ----</div>
 </header>
@@ -493,6 +493,7 @@
       <button class="tab-btn" onclick="switchTab('tab-bank',this)" style="color:#7c3aed">🏦 은행파일</button>
       <button class="tab-btn" onclick="switchTab('tab-history',this)" style="color:#7c3aed">📋 내역 검색</button>
       <button class="tab-btn" onclick="switchTab('tab-stats',this)" style="color:#7c3aed">📊 통계</button>
+      <button class="tab-btn" id="tabBtnUsers" onclick="switchTab('tab-users',this)" style="color:#be123c;display:none">👥 사용자 관리</button>
     </div>
     <div id="dbUserBar" style="display:none;font-size:11px;color:var(--text2);padding:0 8px;white-space:nowrap">
       <span id="dbUserLabel"></span>
@@ -1074,6 +1075,42 @@
         </div>
       </div>
 
+  <!-- ===== 탭: 사용자 관리 (관리자 전용) ===== -->
+      <div class="panel" id="tab-users">
+        <div class="card">
+          <div class="card-title">👥 사용자 추가 / 수정</div>
+          <div class="alert alert-info" style="margin-bottom:14px">
+            💡 직원 계정을 등록하고, 각자의 <b>네이버웍스 이메일</b>을 연결하면 네이버웍스 로그인 연동 시 자동 매칭됩니다.
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px">
+            <div class="field-group"><div class="field-label">아이디 *</div>
+              <input type="text" id="uUsername" class="field-input" placeholder="로그인 아이디"></div>
+            <div class="field-group"><div class="field-label">이름</div>
+              <input type="text" id="uName" class="field-input" placeholder="직원 이름"></div>
+            <div class="field-group"><div class="field-label">역할</div>
+              <select id="uRole" class="field-input"><option value="user">일반(user)</option><option value="admin">관리자(admin)</option></select></div>
+            <div class="field-group"><div class="field-label">네이버웍스 이메일</div>
+              <input type="text" id="uNaver" class="field-input" placeholder="name@회사도메인"></div>
+            <div class="field-group" id="uPwGroup"><div class="field-label">비밀번호</div>
+              <input type="text" id="uPw" class="field-input" placeholder="초기 비밀번호"></div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="uSaveBtn" onclick="saveUser()">➕ 추가</button>
+            <button class="btn btn-outline" id="uCancelBtn" onclick="resetUserForm()" style="display:none">취소</button>
+            <span class="msg-text" id="uMsg"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">📋 사용자 목록 <span id="uCount" style="color:var(--text2);font-weight:400"></span></div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>아이디</th><th>이름</th><th>역할</th><th>네이버웍스 이메일</th><th>활성</th><th>등록일</th><th>관리</th></tr></thead>
+              <tbody id="usersTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
 
 </div><!-- /main -->
 
@@ -1377,6 +1414,7 @@ function switchTab(id, btn) {
   panel.style.display = 'block';
   panel.classList.add('active');
   btn.classList.add('active');
+  if (id === 'tab-users') loadUsers();
 }
 
 // ============================================================
@@ -2653,16 +2691,34 @@ const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 let DB_SESSION = '';
 let DB_USER    = '';
+let DB_ROLE    = '';
+
+// 관리자만 '사용자 관리' 탭 노출
+function applyRole() {
+  const btn = document.getElementById('tabBtnUsers');
+  if (btn) btn.style.display = (DB_ROLE === 'admin') ? '' : 'none';
+}
 
 // 앱 시작: 저장된 세션 있으면 바로 메인으로
 (function() {
   try {
     const saved = localStorage.getItem('saeumpum_db_session');
     const savedUser = localStorage.getItem('saeumpum_db_user');
+    const savedRole = localStorage.getItem('saeumpum_db_role') || '';
     if (saved && savedUser) {
       DB_SESSION = saved;
       DB_USER    = savedUser;
+      DB_ROLE    = savedRole;
       showMainApp(savedUser);
+      applyRole();
+      // 역할 최신화 + 토큰 유효성 확인
+      sb.rpc('app_me', { p_token: saved }).then(({ data }) => {
+        if (data && data.ok) {
+          DB_ROLE = data.role || '';
+          try { localStorage.setItem('saeumpum_db_role', DB_ROLE); } catch(e) {}
+          applyRole();
+        }
+      }).catch(() => {});
     }
   } catch(e) {}
 })();
@@ -2809,28 +2865,132 @@ async function doLogin() {
   const res = await gasApi('login', { username: id, password: pw });
   btn.disabled = false;
   if (res.ok) {
-    DB_SESSION = res.token; DB_USER = res.username;
+    DB_SESSION = res.token; DB_USER = res.username; DB_ROLE = res.role || '';
     try {
       localStorage.setItem('saeumpum_db_session', DB_SESSION);
       localStorage.setItem('saeumpum_db_user',    DB_USER);
+      localStorage.setItem('saeumpum_db_role',    DB_ROLE);
     } catch(e) {}
     showMainApp(DB_USER);
+    applyRole();
   } else {
     err.textContent = res.error || '아이디 또는 비밀번호가 틀렸습니다.';
   }
 }
 
 function doLogout() {
-  DB_SESSION = ''; DB_USER = '';
+  DB_SESSION = ''; DB_USER = ''; DB_ROLE = '';
   try {
     localStorage.removeItem('saeumpum_db_session');
     localStorage.removeItem('saeumpum_db_user');
+    localStorage.removeItem('saeumpum_db_role');
   } catch(e) {}
+  applyRole();
   document.getElementById('mainApp').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'flex';
   document.getElementById('loginId').value = '';
   document.getElementById('loginPw').value = '';
   document.getElementById('loginErr').textContent = '';
+}
+
+// ============================================================
+// 사용자 관리 (관리자 전용)
+// ============================================================
+let _editingUser = null;
+function escHtml(v) { return String(v==null?'':v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+function resetUserForm() {
+  _editingUser = null;
+  ['uUsername','uName','uNaver','uPw'].forEach(id => { const e=document.getElementById(id); if(e) e.value=''; });
+  document.getElementById('uRole').value = 'user';
+  document.getElementById('uUsername').disabled = false;
+  document.getElementById('uPwGroup').style.display = '';
+  document.getElementById('uSaveBtn').textContent = '➕ 추가';
+  document.getElementById('uCancelBtn').style.display = 'none';
+  document.getElementById('uMsg').textContent = '';
+}
+
+async function loadUsers() {
+  const tb = document.getElementById('usersTbody');
+  if (!tb) return;
+  tb.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text2);padding:16px">불러오는 중...</td></tr>';
+  const { data, error } = await sb.rpc('app_list_users', { p_token: DB_SESSION });
+  if (error || !data || !data.ok) {
+    tb.innerHTML = `<tr><td colspan="7" style="color:var(--red);padding:16px">${escHtml(error?error.message:(data&&data.error)||'조회 실패')}</td></tr>`;
+    return;
+  }
+  const users = data.users || [];
+  document.getElementById('uCount').textContent = `(${users.length}명)`;
+  tb.innerHTML = users.map(u => {
+    const uj = escHtml(JSON.stringify(u)).replace(/'/g,'&#39;');
+    return `<tr>
+      <td><b>${escHtml(u.username)}</b></td>
+      <td>${escHtml(u.name||'')}</td>
+      <td><span class="badge ${u.role==='admin'?'badge-red':'badge-gray'}">${escHtml(u.role)}</span></td>
+      <td class="mono" style="font-size:11px">${escHtml(u.naver_email||'-')}</td>
+      <td><button class="btn btn-outline" style="padding:2px 8px;font-size:11px" onclick='toggleActive(${uj})'>${u.active?'✅ 활성':'⛔ 비활성'}</button></td>
+      <td style="color:var(--text2);font-size:11px">${escHtml(u.created_at||'')}</td>
+      <td style="white-space:nowrap">
+        <button class="btn btn-outline" style="padding:3px 8px;font-size:11px" onclick='editUser(${uj})'>수정</button>
+        <button class="btn btn-outline" style="padding:3px 8px;font-size:11px" onclick="resetPw('${escHtml(u.username)}')">비번</button>
+        <button class="btn btn-outline" style="padding:3px 8px;font-size:11px;color:var(--red)" onclick="deleteUser('${escHtml(u.username)}')">삭제</button>
+      </td></tr>`;
+  }).join('') || '<tr><td colspan="7" style="text-align:center;color:var(--text2);padding:16px">사용자가 없습니다.</td></tr>';
+}
+
+function editUser(u) {
+  _editingUser = u.username;
+  document.getElementById('uUsername').value = u.username;
+  document.getElementById('uUsername').disabled = true;
+  document.getElementById('uName').value = u.name || '';
+  document.getElementById('uRole').value = u.role || 'user';
+  document.getElementById('uNaver').value = u.naver_email || '';
+  document.getElementById('uPwGroup').style.display = 'none';
+  document.getElementById('uSaveBtn').textContent = '💾 수정 저장';
+  document.getElementById('uCancelBtn').style.display = '';
+  document.getElementById('uMsg').textContent = `'${u.username}' 수정 중 (비밀번호는 '비번' 버튼으로 변경)`;
+  document.getElementById('uMsg').className = 'msg-text';
+}
+
+async function saveUser() {
+  const username = document.getElementById('uUsername').value.trim();
+  const name  = document.getElementById('uName').value.trim();
+  const role  = document.getElementById('uRole').value;
+  const naver = document.getElementById('uNaver').value.trim();
+  const msg   = document.getElementById('uMsg');
+  if (!username) { msg.textContent = '아이디를 입력하세요.'; msg.className = 'msg-text err'; return; }
+  let res;
+  if (_editingUser) {
+    const { data, error } = await sb.rpc('app_update_user', { p_token: DB_SESSION, p_username: _editingUser, p_role: role, p_name: name, p_naver_email: naver, p_active: null });
+    res = error ? { ok:false, error:error.message } : data;
+  } else {
+    const pw = document.getElementById('uPw').value;
+    const { data, error } = await sb.rpc('app_create_user', { p_token: DB_SESSION, p_username: username, p_password: pw, p_role: role, p_name: name, p_naver_email: naver });
+    res = error ? { ok:false, error:error.message } : data;
+  }
+  if (res.ok) { resetUserForm(); loadUsers(); msg.textContent = '저장됐습니다.'; msg.className = 'msg-text ok'; }
+  else { msg.textContent = '❌ ' + (res.error || '실패'); msg.className = 'msg-text err'; }
+}
+
+async function toggleActive(u) {
+  const { data, error } = await sb.rpc('app_update_user', { p_token: DB_SESSION, p_username: u.username, p_role: u.role, p_name: u.name||'', p_naver_email: u.naver_email||'', p_active: !u.active });
+  const res = error ? { ok:false, error:error.message } : data;
+  if (res.ok) loadUsers(); else alert('실패: ' + (res.error||''));
+}
+
+async function resetPw(username) {
+  const np = prompt(`[${username}] 새 비밀번호를 입력하세요:`);
+  if (np == null || np === '') return;
+  const { data, error } = await sb.rpc('app_reset_password', { p_token: DB_SESSION, p_username: username, p_new_password: np });
+  const res = error ? { ok:false, error:error.message } : data;
+  alert(res.ok ? `[${username}] 비밀번호가 변경됐습니다.` : '실패: ' + (res.error||''));
+}
+
+async function deleteUser(username) {
+  if (!confirm(`[${username}] 계정을 삭제할까요? 되돌릴 수 없습니다.`)) return;
+  const { data, error } = await sb.rpc('app_delete_user', { p_token: DB_SESSION, p_username: username });
+  const res = error ? { ok:false, error:error.message } : data;
+  if (res.ok) loadUsers(); else alert('실패: ' + (res.error||''));
 }
 
 
