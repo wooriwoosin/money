@@ -1786,10 +1786,10 @@ function rowToTransfer(row, source) {
   const warnings = [];
   try {
     // 공란 체크 (은행/계좌/금액/수취인/주민번호/연락처)
+    // 사은품 입금엔 예금주명만 있으면 됨 — 주민번호/생년월일은 공란이어도 경고 안 함
     const checkFields = [
       ['사은품은행', bank], ['사은품계좌', account],
       ['현금', row['현금']], ['사은품예금주', recipient],
-      ['사은품주민번호', idNo], ['명의자 연락처', row['명의자 연락처']],
     ];
     const blankFields = checkFields.filter(([,v]) => isBlank(v)).map(([k]) => k);
     if (blankFields.length) {
