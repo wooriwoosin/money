@@ -444,28 +444,32 @@
   <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:40px;width:340px;box-shadow:0 4px 20px rgba(0,0,0,.08)">
     <div style="font-size:18px;font-weight:700;text-align:center;margin-bottom:6px">💰 사은품 입금 검증 시스템</div>
     <div style="font-size:12px;color:var(--text2);text-align:center;margin-bottom:28px">웨이브넷 유통사업부</div>
-    <div style="margin-bottom:12px">
-      <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:5px">아이디</div>
-      <input type="text" id="loginId" placeholder="아이디 입력"
-        style="width:100%;border:1px solid var(--border);border-radius:6px;padding:9px 12px;font-size:13px;outline:none;box-sizing:border-box"
-        onkeydown="if(event.key==='Enter')doLogin()">
+    <!-- 아이디/비번 로그인: 네이버웍스 전환으로 숨김. 복구하려면 아래 div의 display:none 만 제거 -->
+    <div id="pwLoginBlock" style="display:none">
+      <div style="margin-bottom:12px">
+        <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:5px">아이디</div>
+        <input type="text" id="loginId" placeholder="아이디 입력"
+          style="width:100%;border:1px solid var(--border);border-radius:6px;padding:9px 12px;font-size:13px;outline:none;box-sizing:border-box"
+          onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+      <div style="margin-bottom:16px">
+        <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:5px">비밀번호</div>
+        <input type="password" id="loginPw" placeholder="비밀번호 입력"
+          style="width:100%;border:1px solid var(--border);border-radius:6px;padding:9px 12px;font-size:13px;outline:none;box-sizing:border-box"
+          onkeydown="if(event.key==='Enter')doLogin()">
+      </div>
+      <button onclick="doLogin()" id="loginBtn"
+        style="width:100%;padding:10px;background:#0969da;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">
+        로그인
+      </button>
+      <div style="display:flex;align-items:center;gap:8px;margin:16px 0 12px;color:var(--text2);font-size:11px">
+        <div style="flex:1;height:1px;background:var(--border)"></div>또는<div style="flex:1;height:1px;background:var(--border)"></div>
+      </div>
     </div>
-    <div style="margin-bottom:16px">
-      <div style="font-size:11px;font-weight:700;color:var(--text2);margin-bottom:5px">비밀번호</div>
-      <input type="password" id="loginPw" placeholder="비밀번호 입력"
-        style="width:100%;border:1px solid var(--border);border-radius:6px;padding:9px 12px;font-size:13px;outline:none;box-sizing:border-box"
-        onkeydown="if(event.key==='Enter')doLogin()">
-    </div>
+    <div style="font-size:12px;color:var(--text2);text-align:center;margin-bottom:16px">네이버웍스 계정으로 로그인하세요</div>
     <div id="loginErr" style="color:#cf222e;font-size:12px;text-align:center;margin-bottom:10px;min-height:18px"></div>
-    <button onclick="doLogin()" id="loginBtn"
-      style="width:100%;padding:10px;background:#0969da;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">
-      로그인
-    </button>
-    <div style="display:flex;align-items:center;gap:8px;margin:16px 0 12px;color:var(--text2);font-size:11px">
-      <div style="flex:1;height:1px;background:var(--border)"></div>또는<div style="flex:1;height:1px;background:var(--border)"></div>
-    </div>
     <button onclick="naverLogin()" id="naverLoginBtn"
-      style="width:100%;padding:10px;background:#00c73c;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer">
+      style="width:100%;padding:11px;background:#00c73c;color:#fff;border:none;border-radius:6px;font-size:14px;font-weight:700;cursor:pointer">
       네이버웍스로 로그인
     </button>
   </div>
