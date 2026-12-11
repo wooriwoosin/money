@@ -695,6 +695,14 @@
         </button>
         <span class="msg-text" id="generateMsg"></span>
       </div>
+      <!-- 🔍 고객 진단: 특정 고객이 앱에 어떻게 들어왔는지 확인 -->
+      <div style="margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+        <input type="text" id="diagName" placeholder="🔍 고객명 진단 (예: 방순원)"
+          style="border:1px solid var(--border);border-radius:5px;padding:6px 10px;font-size:12px;width:220px;box-sizing:border-box"
+          onkeydown="if(event.key==='Enter')diagCustomer()">
+        <button class="btn" onclick="diagCustomer()" style="padding:6px 14px;font-size:12px;">진단</button>
+        <span style="font-size:11px;color:var(--text3)">※ 먼저 '필터링 &amp; 미리보기'를 눌러야 합니다</span>
+      </div>
       <!-- 상부점별 다운로드 -->
       <div id="sangbuDownloadArea" style="display:none; margin-top:14px; padding-top:14px; border-top:1px solid var(--border2);">
         <div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:8px;">📂 상부점별 개별 다운로드</div>
@@ -1861,6 +1869,33 @@ function rowToTransfer(row, source) {
 // ============================================================
 // 필터링 & 생성
 // ============================================================
+// 🔍 고객 진단: 특정 고객이 앱에 어떻게 들어왔는지(원본값·제외사유) 보여줌
+function diagCustomer() {
+  const n = (document.getElementById('diagName').value || '').trim();
+  if (!n) { alert('고객명을 입력하세요.'); return; }
+  const lines = []; let inFiles = 0;
+  ['jajeom', 'hyeomnyeok', 'gaetong'].forEach(k => {
+    (state[k] || []).forEach(r => {
+      if (String(r['고객명'] || '').includes(n)) {
+        inFiles++;
+        lines.push(`[${k} 파일]\n  개통상태 = "${s(r['개통상태']).trim()}"\n  지급예정 = "${s(r['지급예정']).trim()}"\n  사은품지급처 = "${s(r['사은품 지급처']).trim()}"`);
+      }
+    });
+  });
+  if (!inFiles) {
+    alert(`⚠️ "${n}" 은(는) 가져온 데이터(자점/협력/개통)에 없습니다.\n→ workline 가져오기 단계에서 안 끌려온 것입니다.`);
+    return;
+  }
+  if (!state.excluded) {
+    lines.push('→ 아직 필터링 전입니다. ⚡ 필터링 & 미리보기 를 먼저 누르세요.');
+  } else {
+    const exc = state.excluded.filter(e => e.row && String(e.row['고객명'] || '').includes(n));
+    if (exc.length) exc.forEach(e => lines.push(`→ 제외 [${e.source}]: ${e.reason}`));
+    else lines.push('→ 제외 없음 = 이체대상(통과)으로 분류됨');
+  }
+  alert(`🔍 "${n}" 진단\n\n` + lines.join('\n\n'));
+}
+
 function processAndGenerate() {
   try {
   const todayStr  = document.getElementById('todayDate').value;
