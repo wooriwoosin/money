@@ -461,6 +461,13 @@
       style="width:100%;padding:10px;background:#0969da;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">
       로그인
     </button>
+    <div style="display:flex;align-items:center;gap:8px;margin:16px 0 12px;color:var(--text2);font-size:11px">
+      <div style="flex:1;height:1px;background:var(--border)"></div>또는<div style="flex:1;height:1px;background:var(--border)"></div>
+    </div>
+    <button onclick="naverLogin()" id="naverLoginBtn"
+      style="width:100%;padding:10px;background:#00c73c;color:#fff;border:none;border-radius:6px;font-size:13px;font-weight:700;cursor:pointer">
+      네이버웍스로 로그인
+    </button>
   </div>
 </div>
 
@@ -2699,8 +2706,56 @@ function applyRole() {
   if (btn) btn.style.display = (DB_ROLE === 'admin') ? '' : 'none';
 }
 
-// 앱 시작: 저장된 세션 있으면 바로 메인으로
-(function() {
+// 네이버웍스 로그인 시작 → 백엔드(Edge Function)로 이동
+function naverLogin() {
+  window.location.href = SUPABASE_URL + '/functions/v1/naver-start';
+}
+
+// 네이버웍스 콜백 처리: URL 해시(#nw=핸드오프코드 / #nw_error=사유) 확인
+async function handleNaverCallback() {
+  const h = window.location.hash || '';
+  if (h.indexOf('nw=') === -1 && h.indexOf('nw_error=') === -1) return false;
+  const params = new URLSearchParams(h.replace(/^#/, ''));
+  // URL 정리 (토큰/코드 흔적 제거)
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+
+  const errCode = params.get('nw_error');
+  if (errCode) {
+    const map = {
+      not_registered: '등록되지 않은 네이버웍스 계정입니다. 관리자에게 계정 등록을 요청하세요.',
+      domain_not_allowed: '회사 네이버웍스 계정이 아닙니다.',
+      email_unverified: '이메일이 인증되지 않은 계정입니다.',
+      bad_state: '로그인 세션이 만료됐습니다. 다시 시도해주세요.'
+    };
+    const el = document.getElementById('loginErr');
+    if (el) el.textContent = map[errCode] || ('네이버웍스 로그인 실패 (' + errCode + ')');
+    return false;
+  }
+
+  const handoff = params.get('nw');
+  if (!handoff) return false;
+  try {
+    const { data } = await sb.rpc('naver_claim', { p_handoff: handoff });
+    if (data && data.ok) {
+      DB_SESSION = data.token; DB_USER = data.username; DB_ROLE = data.role || '';
+      try {
+        localStorage.setItem('saeumpum_db_session', DB_SESSION);
+        localStorage.setItem('saeumpum_db_user',    DB_USER);
+        localStorage.setItem('saeumpum_db_role',    DB_ROLE);
+      } catch(e) {}
+      showMainApp(DB_USER);
+      applyRole();
+      return true;
+    }
+  } catch(e) {}
+  const el = document.getElementById('loginErr');
+  if (el) el.textContent = '네이버웍스 로그인 처리 중 오류가 발생했습니다.';
+  return false;
+}
+
+// 앱 시작: 네이버웍스 콜백 우선 처리 → 없으면 저장된 세션으로 복원
+(async function() {
+  if (await handleNaverCallback()) return;
   try {
     const saved = localStorage.getItem('saeumpum_db_session');
     const savedUser = localStorage.getItem('saeumpum_db_user');
