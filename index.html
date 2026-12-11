@@ -2407,8 +2407,9 @@ function renderPreview() {
       (statusCheck.length ? ` · <b style="color:var(--red)">[개통상태확인] ${statusCheck.length}건 (이체 제외)</b>` : '') +
       `. 수기 검토 후 처리하세요.`;
 
-    const srcLabel = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통' };
+    const srcLabel = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통', daesung:'대성' };
     document.getElementById('warnTbody').innerHTML = allWarns.map(r => {
+      const isDs = r.source === 'daesung';
       const warnBadges = r.warnings.map(w => {
         const cls = w.type === '개통상태확인'      ? 'badge-red' :
                    w.type === '개통기한 초과'     ? 'badge-red' :
@@ -2420,8 +2421,9 @@ function renderPreview() {
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
         return `<span class="badge ${cls}">${w.type}</span> <span style="color:var(--text2);font-size:11px">${w.msg}</span>`;
       }).join('<br>');
-      return `<tr class="row-warn">
-        <td><span class="badge badge-${r.source==='jajeom'?'blue':r.source==='hyeomnyeok'?'green':'yellow'}">${srcLabel[r.source]}</span></td>
+      const badgeCls = r.source==='jajeom'?'badge-blue':r.source==='hyeomnyeok'?'badge-green':isDs?'badge-gray':'badge-yellow';
+      return `<tr class="row-warn"${isDs?' style="text-decoration:line-through;opacity:.55"':''}>
+        <td><span class="badge ${badgeCls}" style="text-decoration:none">${srcLabel[r.source]||r.source}</span></td>
         <td><b>${r.고객명}</b></td>
         <td style="color:var(--text2)">${r.상품명}</td>
         <td style="color:var(--text2)">${r.협력점}</td>
@@ -2446,11 +2448,12 @@ function renderTable() {
     r.계좌번호.includes(q)
   );
 
-  const srcLabel = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통' };
-  const srcBadge = { jajeom:'badge-blue', hyeomnyeok:'badge-green', gaetong:'badge-yellow' };
+  const srcLabel = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통', daesung:'대성' };
+  const srcBadge = { jajeom:'badge-blue', hyeomnyeok:'badge-green', gaetong:'badge-yellow', daesung:'badge-gray' };
 
   document.getElementById('previewTbody').innerHTML = data.map((r, i) => {
     const hasWarn = r.warnings.length > 0;
+    const isDs = r.source === 'daesung';
     const warnBadges = r.warnings.map(w => {
       const cls = w.type === '개통기한 초과'     ? 'badge-red' :
                    w.type === '접점코드 오류'      ? 'badge-red' :
@@ -2466,9 +2469,9 @@ function renderTable() {
     const sangbuBadge = r.상부점 === '확인필요' ? 'badge-red' :
                         r.상부점 === '상부점 확인필요' ? 'badge-red' : 'badge-gray';
 
-    return `<tr class="${hasWarn?'row-warn':''}">
+    return `<tr class="${hasWarn?'row-warn':''}"${isDs?' style="text-decoration:line-through;opacity:.55"':''}>
       <td class="mono" style="color:var(--text3)">${i+1}</td>
-      <td><span class="badge ${srcBadge[r.source]}">${srcLabel[r.source]}</span></td>
+      <td><span class="badge ${srcBadge[r.source]||'badge-gray'}" style="text-decoration:none">${srcLabel[r.source]||r.source}</span></td>
       <td><b>${r.고객명}</b></td>
       <td>${r.은행||'<span style="color:var(--red)">-</span>'}</td>
       <td class="mono">${r.계좌번호||'<span style="color:var(--red)">-</span>'}</td>
