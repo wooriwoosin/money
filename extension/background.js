@@ -57,12 +57,17 @@ async function collect(onProg) {
   const defs = [
     { key: 'jajeom', q: 'dateField=goods5&dateFrom=' + today + '&dateTo=' + today + common },
     { key: 'hyeomnyeok', q: 'dateField=goods5&dateFrom=' + sunday + '&dateTo=' + sunday + common },
-    { key: 'gaetong', q: 'dateField=goods6&dateFrom=' + prevM1 + '&dateTo=' + yesterday + common + '&courseId=14' }
+    { key: 'gaetong', q: 'dateField=goods6&dateFrom=' + prevM1 + '&dateTo=' + yesterday + common + '&courseId=14' },
+    // 개통확인 필요건: 미개통 지급예정(goods3) 오늘 + 이번주 일요일 (접수완료·취소완료 등 — 화면 확인 전용, 이체 미포함)
+    { key: 'gaetongCheck_today',  q: 'dateField=goods3&dateFrom=' + today  + '&dateTo=' + today  + common },
+    { key: 'gaetongCheck_sunday', q: 'dateField=goods3&dateFrom=' + sunday + '&dateTo=' + sunday + common }
   ];
 
-  const out = { _meta: { today, sunday }, jajeom: [], hyeomnyeok: [], gaetong: [] };
+  const out = { _meta: { today, sunday }, jajeom: [], hyeomnyeok: [], gaetong: [], gaetongCheck: [] };
   for (const def of defs) {
-    out[def.key] = await exportFilter(def, onProg);
+    const rows = await exportFilter(def, onProg);
+    if (def.key === 'gaetongCheck_today' || def.key === 'gaetongCheck_sunday') out.gaetongCheck = out.gaetongCheck.concat(rows);
+    else out[def.key] = rows;
   }
   return out;
 }

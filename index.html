@@ -486,7 +486,7 @@
        style="text-decoration:none;background:var(--accent);color:#fff;border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 확장앱</a>
     <a href="workline_bookmarklet.txt" download
        style="text-decoration:none;background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 북마크</a>
-    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.6 · 2026-12-11</span>
+    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.7 · 2026-12-11</span>
   </div>
   <div class="date-badge" id="todayBadge" style="margin-left:12px;">TODAY: ----</div>
 </header>
@@ -752,6 +752,20 @@
             아래 건들은 필터 조건에 해당되지 않아 이체 리스트에서 제외됐습니다. 사유를 확인하고 필요 시 수동 처리하세요.
           </div>
           <div id="excludedGrouped"></div>
+        </div>
+      </div>
+
+      <!-- ⚠️ 개통확인 필요건 (미개통 지급예정 — 화면 확인 전용, 다운로드 미포함) -->
+      <div id="gaetongCheckArea" style="display:none; margin-bottom:16px; padding:16px; background:#fef2f2; border:1px solid #fecaca; border-radius:8px;">
+        <div style="font-size:13px;font-weight:700;color:var(--red);margin-bottom:4px;">⚠️ [개통확인 필요건] <span id="gaetongCheckCount" style="background:var(--red-bg);color:var(--red);padding:2px 8px;border-radius:10px;font-size:11px;margin-left:6px"></span></div>
+        <div style="font-size:11px;color:var(--text2);margin-bottom:10px;">미개통 상태(접수완료·취소완료 등)인데 지급예정일이 잡힌 건입니다. <b style="color:var(--red)">단순 확인용</b> — 이체 리스트·엑셀 다운로드에는 포함되지 않습니다.</div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>고객명</th><th>개통상태</th><th>지급예정</th><th>은행</th><th>계좌</th><th>금액</th><th>상부점</th></tr>
+            </thead>
+            <tbody id="gaetongCheckTbody"></tbody>
+          </table>
         </div>
       </div>
 
@@ -1280,6 +1294,7 @@ const state = {
   vRawData: null,    // 입금완료 로우데이터
   filtered: [], warns: [], excluded: [],
   daesungFiltered: [],  // 대성 건 별도 목록
+  gaetongCheck: null,   // 개통확인 필요건(미개통 지급예정) — 화면 확인 전용, 다운로드 미포함
   currentFilter: 'all', searchQuery: '',
   bankMemo: '인터넷사은금',
   bankMemoCustomVal: '',
@@ -1653,6 +1668,8 @@ function importWorklinePayload(obj) {
   ['jajeom', 'hyeomnyeok', 'gaetong'].forEach(k => {
     if (Array.isArray(obj[k])) { loadWorklineKey(k, obj[k]); summary.push(`${k} ${obj[k].length}건`); total += obj[k].length; }
   });
+  // 개통확인 필요건(미개통 지급예정) — state 에만 저장(이체/다운로드 미포함)
+  if (Array.isArray(obj.gaetongCheck)) { state.gaetongCheck = obj.gaetongCheck; if (obj.gaetongCheck.length) summary.push(`개통확인 ${obj.gaetongCheck.length}건`); }
   if (!summary.length) return 0;
   checkGenerateReady();
   // 사은품 파일 생성 탭으로 전환
@@ -2004,9 +2021,12 @@ function processAndGenerate() {
   renderPreview();
   renderSangbuButtons();
   renderExcluded();
+  renderGaetongCheck();
 
   const msg = document.getElementById('generateMsg');
+  const gcCnt = (state.gaetongCheck || []).length;
   msg.textContent = `총 ${result.length}건 추출 (경고 ${warnRows.length}건` +
+    (gcCnt ? `, 개통확인 필요 ${gcCnt}건` : '') +
     (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') + `)`;
   msg.className = 'msg-text' + (warnRows.length > 0 ? ' err' : ' ok');
   document.getElementById('btnDownload').disabled = result.length === 0;
@@ -2017,6 +2037,39 @@ function processAndGenerate() {
     msg.className = 'msg-text err';
     alert('필터링 중 오류가 발생했습니다:\n' + err.message);
   }
+}
+
+// ⚠️ 개통확인 필요건: 미개통(접수완료·취소완료 등)인데 지급예정일 잡힌 건 — 화면 확인 전용
+function renderGaetongCheck() {
+  const area  = document.getElementById('gaetongCheckArea');
+  const tbody = document.getElementById('gaetongCheckTbody');
+  const cntEl = document.getElementById('gaetongCheckCount');
+  if (!area || !tbody) return;
+  const rows = state.gaetongCheck || [];
+  // 개통완료 건은 제외(정상 이체 대상이므로), 미개통 건만 확인용으로 표시
+  const list = rows.filter(r => s(r['개통상태']).trim() !== '개통완료');
+  if (!list.length) { area.style.display = 'none'; tbody.innerHTML = ''; if (cntEl) cntEl.textContent = ''; return; }
+  area.style.display = 'block';
+  if (cntEl) cntEl.textContent = `${list.length}건`;
+  tbody.innerHTML = list.map((r, i) => {
+    const nm  = s(r['고객명']).trim() || cleanName(r['고객명']) || '-';
+    const st  = s(r['개통상태']).trim() || '없음';
+    const jg  = s(r['지급예정']).trim().slice(0, 10) || '-';
+    const bank= s(r['사은품은행']).trim() || '-';
+    const acc = cleanAccount(r['사은품계좌']) || '-';
+    const amt = parseAmount(r['현금']);
+    const sb  = resolveSangbu(s(r['상부점']).trim());
+    return `<tr>
+      <td class="mono" style="color:var(--text3)">${i + 1}</td>
+      <td><b>${nm}</b></td>
+      <td><span class="badge badge-red">${st}</span></td>
+      <td class="mono" style="color:var(--text2)">${jg}</td>
+      <td>${bank}</td>
+      <td class="mono">${acc}</td>
+      <td class="mono" style="color:var(--green);font-weight:700">${amt.toLocaleString()}</td>
+      <td>${sb}</td>
+    </tr>`;
+  }).join('');
 }
 
 function toggleExcluded() {
