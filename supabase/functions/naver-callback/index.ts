@@ -5,7 +5,7 @@
 //   NAVER_WORKS_CLIENT_ID
 //   NAVER_WORKS_CLIENT_SECRET       <- 비밀! 여기(Supabase Secrets)에만 넣기
 //   NAVER_WORKS_REDIRECT_URI        = https://lbbmwuivlspspsqrhhyz.supabase.co/functions/v1/naver-callback
-//   NAVER_WORKS_ALLOWED_DOMAINS     = w-network.co.kr   (쉼표로 여러 개 가능)
+//   NAVER_WORKS_ALLOWED_DOMAINS     = woori777.by-works.com   (쉼표로 여러 개 가능)
 //   APP_REDIRECT_URL                = https://wooriwoosin.github.io/money/
 // (SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY 자동 제공)
 
