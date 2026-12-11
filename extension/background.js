@@ -59,8 +59,9 @@ async function collect(onProg) {
     { key: 'hyeomnyeok', q: 'dateField=goods5&dateFrom=' + sunday + '&dateTo=' + sunday + common },
     { key: 'gaetong', q: 'dateField=goods6&dateFrom=' + prevM1 + '&dateTo=' + yesterday + common + '&courseId=14' },
     // 개통확인 필요건: 미개통 지급예정(goods3) 오늘 + 이번주 일요일 (접수완료·취소완료 등 — 화면 확인 전용, 이체 미포함)
-    { key: 'gaetongCheck_today',  q: 'dateField=goods3&dateFrom=' + today  + '&dateTo=' + today  + common },
-    { key: 'gaetongCheck_sunday', q: 'dateField=goods3&dateFrom=' + sunday + '&dateTo=' + sunday + common }
+    // 사용자가 실제 조회하는 주소와 동일하게 spPrice/spGiveType 필터는 빼고 variant 만 유지(누락 방지)
+    { key: 'gaetongCheck_today',  q: 'dateField=goods3&dateFrom=' + today  + '&dateTo=' + today  + '&variant=a' },
+    { key: 'gaetongCheck_sunday', q: 'dateField=goods3&dateFrom=' + sunday + '&dateTo=' + sunday + '&variant=a' }
   ];
 
   const out = { _meta: { today, sunday }, jajeom: [], hyeomnyeok: [], gaetong: [], gaetongCheck: [] };
