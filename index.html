@@ -762,7 +762,7 @@
         <div class="table-wrap">
           <table>
             <thead>
-              <tr><th>#</th><th>고객명</th><th>개통상태</th><th>지급예정</th><th>은행</th><th>계좌</th><th>금액</th><th>상부점</th></tr>
+              <tr><th>#</th><th>고객명</th><th>개통상태</th><th>상품명</th><th>지급예정</th><th>금액</th></tr>
             </thead>
             <tbody id="gaetongCheckTbody"></tbody>
           </table>
@@ -2046,28 +2046,24 @@ function renderGaetongCheck() {
   const cntEl = document.getElementById('gaetongCheckCount');
   if (!area || !tbody) return;
   const rows = state.gaetongCheck || [];
-  // 개통완료 건은 제외(정상 이체 대상이므로), 미개통 건만 확인용으로 표시
-  const list = rows.filter(r => s(r['개통상태']).trim() !== '개통완료');
+  // 개통완료 건 제외(정상 이체 대상) + 금액 0원 제외 → 미개통·금액있는 건만 확인용으로 표시
+  const list = rows.filter(r => s(r['개통상태']).trim() !== '개통완료' && parseAmount(r['현금']) > 0);
   if (!list.length) { area.style.display = 'none'; tbody.innerHTML = ''; if (cntEl) cntEl.textContent = ''; return; }
   area.style.display = 'block';
   if (cntEl) cntEl.textContent = `${list.length}건`;
   tbody.innerHTML = list.map((r, i) => {
     const nm  = s(r['고객명']).trim() || cleanName(r['고객명']) || '-';
     const st  = s(r['개통상태']).trim() || '없음';
+    const prod= s(r['상품명']).trim() || '-';
     const jg  = s(r['지급예정']).trim().slice(0, 10) || '-';
-    const bank= s(r['사은품은행']).trim() || '-';
-    const acc = cleanAccount(r['사은품계좌']) || '-';
     const amt = parseAmount(r['현금']);
-    const sb  = resolveSangbu(s(r['상부점']).trim());
     return `<tr>
       <td class="mono" style="color:var(--text3)">${i + 1}</td>
       <td><b>${nm}</b></td>
       <td><span class="badge badge-red">${st}</span></td>
+      <td>${prod}</td>
       <td class="mono" style="color:var(--text2)">${jg}</td>
-      <td>${bank}</td>
-      <td class="mono">${acc}</td>
       <td class="mono" style="color:var(--green);font-weight:700">${amt.toLocaleString()}</td>
-      <td>${sb}</td>
     </tr>`;
   }).join('');
 }
