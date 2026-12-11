@@ -2057,10 +2057,11 @@ function renderGaetongCheck() {
     const prod= s(r['상품명']).trim() || '-';
     const jg  = s(r['지급예정']).trim().slice(0, 10) || '-';
     const amt = parseAmount(r['현금']);
+    const stCls = st.includes('취소') ? 'badge-red' : st.includes('접수') ? 'badge-green' : 'badge-gray';
     return `<tr>
       <td class="mono" style="color:var(--text3)">${i + 1}</td>
       <td><b>${nm}</b></td>
-      <td><span class="badge badge-red">${st}</span></td>
+      <td><span class="badge ${stCls}">${st}</span></td>
       <td>${prod}</td>
       <td class="mono" style="color:var(--text2)">${jg}</td>
       <td class="mono" style="color:var(--green);font-weight:700">${amt.toLocaleString()}</td>
