@@ -921,6 +921,18 @@
         <div id="notPaidList"></div>
       </div>
 
+      <!-- 계좌 없음(금액 있음) - 매칭 불가라 조용히 빠지던 건 -->
+      <div class="card" id="noAccountCard" style="display:none">
+        <div class="card-title">🔎 계좌 없음 · 금액 있음 (확인 필요)</div>
+        <div class="alert alert-warn" style="margin-bottom:8px;font-size:11px">
+          금액은 있으나 사은품계좌가 비어 매칭이 불가한 건입니다. 대성 등 별도지급이면 정상, 아니면 확인하세요.
+        </div>
+        <div id="noAccountList"></div>
+      </div>
+
+      <!-- 대사(합계 검증) 요약 -->
+      <div id="verifyRecon" style="margin-top:4px"></div>
+
     </div>
 
   </div><!-- /tab-verify -->
@@ -2661,27 +2673,36 @@ async function runVerification() {
     finalKeyMulti[k] = (finalKeyMulti[k]||0) + 1;
   }
 
+  // 로우 전수 분류 — 어떤 행도 조용히 빠지지 않게 (계좌없음/금액0도 집계)
   const usedRawKeys = {};
-  const notPaidItems = [];
+  const notPaidItems   = [];  // 계좌O·금액O 인데 최종입금에 없음
+  const noAccountItems = [];  // 금액은 있는데 사은품계좌 없음 → 매칭 불가, 확인 필요
+  const zeroAmtItems   = [];  // 금액 0원 → 입금 대상 아님(참고)
+  let matchedRawCount = 0;
   for (const row of rawData) {
     const acc = cleanAcc(s(row['사은품계좌']));
     const amt = parseAmt(s(row['현금']));
-    if (!acc || amt <= 0) continue;
+    if (amt <= 0) { zeroAmtItems.push(row); continue; }
+    if (!acc)     { noAccountItems.push(row); continue; }
     const k = `${acc}_${amt}`;
     const usedCnt = usedRawKeys[k] = (usedRawKeys[k]||0)+1;
     const finalCnt = finalKeyMulti[k] || 0;
     if (usedCnt > finalCnt) notPaidItems.push(row);
+    else matchedRawCount++;
   }
 
-  renderVerify(wrongItems, amtMismatch, okItems, notPaidItems, finalData.length, rawData.length);
+  renderVerify(wrongItems, amtMismatch, okItems, notPaidItems, noAccountItems, zeroAmtItems, finalData.length, rawData.length);
 
   const msg = document.getElementById('verifyMsg');
-  const issues = wrongItems.length + amtMismatch.length;
-  msg.textContent = `검증 완료 | 최종입금 ${finalData.length}건 / 로우 ${rawData.length}건 | 🚨잘못입금 ${wrongItems.length} | ⚠️금액불일치 ${amtMismatch.length} | ✅정상 ${okItems.length} | 미입금 ${notPaidItems.length}`;
+  // 최종입금파일 ↔ 로우 차이는 사유 불문 전부 '확인 필요'로 집계
+  const issues = wrongItems.length + amtMismatch.length + notPaidItems.length + noAccountItems.length;
+  msg.textContent = `검증 완료 | 최종입금 ${finalData.length}건 / 로우 ${rawData.length}건 | 🚨잘못입금 ${wrongItems.length} | ⚠️금액불일치 ${amtMismatch.length} | 📋미입금 ${notPaidItems.length} | 🔎계좌없음 ${noAccountItems.length} | ✅정상 ${okItems.length}`;
   msg.className = 'msg-text ' + (issues > 0 ? 'err' : 'ok');
 }
 
-function renderVerify(wrongItems, amtMismatch, okItems, notPaidItems, finalTotal, rawTotal) {
+function renderVerify(wrongItems, amtMismatch, okItems, notPaidItems, noAccountItems, zeroAmtItems, finalTotal, rawTotal) {
+  noAccountItems = noAccountItems || [];
+  zeroAmtItems   = zeroAmtItems || [];
   document.getElementById('verifyResult').style.display = 'block';
 
   const cleanAcc = v => String(v||'').replace(/[-\s]/g,'').trim();
@@ -2695,6 +2716,7 @@ function renderVerify(wrongItems, amtMismatch, okItems, notPaidItems, finalTotal
     <div class="stat-box"><div class="stat-label">⚠️ 금액 불일치</div><div class="stat-value ${amtMismatch.length?'yellow':'green'}">${amtMismatch.length}</div></div>
     <div class="stat-box"><div class="stat-label">✅ 정상 매칭</div><div class="stat-value green">${okItems.length}</div></div>
     <div class="stat-box"><div class="stat-label">📋 미입금</div><div class="stat-value ${notPaidItems.length?'yellow':'green'}">${notPaidItems.length}</div></div>
+    <div class="stat-box"><div class="stat-label">🔎 계좌없음</div><div class="stat-value ${noAccountItems.length?'red':'green'}">${noAccountItems.length}</div></div>
   `;
 
   // 잘못 입금 테이블
@@ -2772,6 +2794,53 @@ function renderVerify(wrongItems, amtMismatch, okItems, notPaidItems, finalTotal
           </tbody>
         </table>
       </div>`;
+  }
+
+  // 🔎 계좌 없음(금액 있음) — 매칭 불가라 조용히 빠지던 건, 전부 표시
+  const naCard = document.getElementById('noAccountCard');
+  const naDiv  = document.getElementById('noAccountList');
+  if (naCard && naDiv) {
+    if (!noAccountItems.length) {
+      naCard.style.display = 'none';
+      naDiv.innerHTML = '';
+    } else {
+      naCard.style.display = 'block';
+      naDiv.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>#</th><th>고객명</th><th>수취인(예금주)</th><th>금액</th><th>개통상태</th><th>구분</th><th>지급예정</th></tr>
+            </thead>
+            <tbody>
+              ${noAccountItems.map((row, i) => {
+                const ds = (typeof isDaesung === 'function' && isDaesung(row));
+                return `<tr>
+                  <td class="mono" style="color:var(--text3)">${i+1}</td>
+                  <td style="color:var(--text2)">${s(row['고객명']).split('/')[0].trim()}</td>
+                  <td><b>${s(row['사은품예금주']).trim() || s(row['고객명']).split('/')[0].trim()}</b></td>
+                  <td class="mono" style="color:var(--accent);font-weight:700">${parseAmount(s(row['현금'])).toLocaleString()}</td>
+                  <td><span class="badge badge-gray">${s(row['개통상태']).trim()||'-'}</span></td>
+                  <td>${ds ? '<span class="badge badge-gray">대성(별도지급·정상)</span>' : '<span class="badge badge-red">확인 필요</span>'}</td>
+                  <td class="mono" style="color:var(--text2)">${s(row['지급예정']).trim()||'-'}</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>`;
+    }
+  }
+
+  // 대사(합계 검증): 로우 = 정상 + 미입금 + 계좌없음 + 금액0  — 숫자가 안 맞으면 경고
+  const reconEl = document.getElementById('verifyRecon');
+  if (reconEl) {
+    const okCnt = okItems.length, np = notPaidItems.length, na = noAccountItems.length, z0 = zeroAmtItems.length;
+    const sum = okCnt + np + na + z0;
+    const balanced = (sum === rawTotal);
+    reconEl.innerHTML = `<div class="alert ${balanced ? 'alert-info' : 'alert-red'}" style="font-size:12px">
+      <b>📊 대사 결과</b> — 로우 ${rawTotal}건 = 정상매칭 ${okCnt} + 미입금 ${np} + 계좌없음 ${na} + 금액0원 ${z0}
+      ${balanced ? '<b style="color:var(--green)"> ✓ 합계 일치</b>' : `<b style="color:var(--red)"> ✗ 합계 불일치 (합 ${sum}) — 분류 안 된 ${rawTotal - sum}건 확인 필요</b>`}
+      <br>최종입금 ${finalTotal}건 중 로우와 매칭 ${okCnt}건, 나머지 ${Math.max(0, finalTotal - okCnt)}건은 위 🚨잘못입금/⚠️금액불일치 참고.
+    </div>`;
   }
 }
 
