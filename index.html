@@ -2927,12 +2927,15 @@ async function handleNaverCallback() {
       DB_ROLE    = savedRole;
       showMainApp(savedUser);
       applyRole();
-      // 역할 최신화 + 토큰 유효성 확인
+      // 역할 최신화 + 토큰 유효성 확인 (만료 시 자동 로그아웃)
       sb.rpc('app_me', { p_token: saved }).then(({ data }) => {
         if (data && data.ok) {
           DB_ROLE = data.role || '';
           try { localStorage.setItem('saeumpum_db_role', DB_ROLE); } catch(e) {}
           applyRole();
+        } else if (data && data.ok === false) {
+          // 세션 만료 → 저장만 실패하는 혼란 방지, 바로 로그인 화면으로
+          doLogout();
         }
       }).catch(() => {});
     }
@@ -3585,7 +3588,12 @@ async function runSave() {
     } catch(e) {
       msg.textContent = `❌ ${i}건 저장 후 오류: ${e.message}`;
       msg.className = 'msg-text err';
-      btn.disabled = false; return;
+      btn.disabled = false;
+      if (String(e.message||'').includes('세션')) {
+        alert('세션이 만료되어 로그인 화면으로 이동합니다. 다시 로그인 후 저장해주세요.');
+        doLogout();
+      }
+      return;
     }
 
     // 청크 간 간격 — 동시 실행/할당량 압박 완화 (마지막 청크 뒤엔 생략)
