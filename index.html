@@ -1274,7 +1274,7 @@ const SANGBU_MAP = {
   '제이엠비즈(주★통금)': '웨이브넷',
   '지엠컴퍼니(주★통금)': '웨이브넷',
   '케이티텔레캅(월☆통25)': '웨이브넷',
-  '큐커머스(주★통금)': '우리정보',
+  '큐커머스(주★통금)': '우리',
   '타임(주★통금)': '웨이브넷',
   '티에스피씨(주★통금)': '웨이브넷',
   '플라츠(주★통금)': '웨이브넷',
@@ -1825,10 +1825,26 @@ function rowToTransfer(row, source) {
     // 상부점 확인
     if (!sangbuOk) warnings.push({ type: sangbu, msg: `상부점 원본값: ${sangbuRaw}` });
 
-    // 법인사업자 체크
+    // 법인사업자 체크 → 개인계좌 확인요청
+    // (고객구분이 법인사업자 이거나, 예금주/예금(카드)주/고객명에 법인 키워드가 있으면 법인으로 간주)
     const corpKeywords = ['(주)', '주식회사', '(유)', '유한회사', '(합)', '합자회사', '(사)', '사단법인', '재단법인'];
-    const isCorp = corpKeywords.some(kw => recipient.includes(kw));
-    if (isCorp) warnings.push({ type: '개인계좌 확인필요', msg: `예금주: ${recipient}` });
+    const custType  = s(row['고객구분']).trim();
+    const payerName = s(row['예금(카드)주']).trim();   // 자동이체(납부) 예금주
+    const custName2 = s(row['고객명']).trim();
+    const isCorp = custType === '법인사업자'
+                || corpKeywords.some(kw => recipient.includes(kw) || payerName.includes(kw) || custName2.includes(kw));
+    if (isCorp) {
+      // 자동이체계좌(계좌(카드)번호) == 사은계좌 → 사은계좌가 법인계좌
+      const autoAcc = cleanAccount(row['계좌(카드)번호']);
+      const sameAcc = autoAcc && account && autoAcc === account;
+      const who = recipient || payerName || custName2 || '법인';
+      warnings.push({
+        type: '개인계좌 확인요청',
+        msg: sameAcc
+          ? `법인 자동이체계좌 = 사은계좌 동일 → 법인계좌 의심 (${custType||'법인'}·${who})`
+          : `법인사업자 — 개인계좌 여부 확인 (${who})`
+      });
+    }
 
     // ■/□ 협력점 → 접수경로 '판매점' 확인
     const hyeomnyeokNm = s(row['협력점']).trim();
@@ -2430,6 +2446,7 @@ function renderPreview() {
                    w.type === '대성 지급완료 오류'  ? 'badge-red' :
                    w.type === '입금정보 공란'       ? 'badge-red' :
                    w.type === '접수경로 오류'       ? 'badge-red' :
+                   w.type === '개인계좌 확인요청'    ? 'badge-red' :
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
         return `<span class="badge ${cls}">${w.type}</span> <span style="color:var(--text2);font-size:11px">${w.msg}</span>`;
@@ -2473,6 +2490,7 @@ function renderTable() {
                    w.type === '대성 지급완료 오류'  ? 'badge-red' :
                    w.type === '입금정보 공란'       ? 'badge-red' :
                    w.type === '접수경로 오류'       ? 'badge-red' :
+                   w.type === '개인계좌 확인요청'    ? 'badge-red' :
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
       return `<span class="badge ${cls}" title="${w.msg}">${w.type}</span>`;
