@@ -462,13 +462,11 @@
   .ext-toast p { font-size:12px; color:var(--text2); }
   .ext-toast ol { font-size:12px; margin:8px 0 12px 18px; line-height:1.75; }
 
-  /* 입금 전 중복확인 팝업 */
+  /* 입금 전 계좌확인 팝업 */
   .modal-bg { position:fixed; inset:0; z-index:1000; background:rgba(60,20,40,.38); display:flex; align-items:center; justify-content:center; padding:20px; }
   .modal-box { background:#fff; border-radius:18px; box-shadow:var(--shadow-lg); width:1080px; max-width:100%; max-height:86vh; display:flex; flex-direction:column; padding:22px 24px; }
   .modal-box h3 { font-size:17px; margin-bottom:4px; }
   .modal-box .table-wrap { overflow:auto; margin:14px 0; }
-  .modal-box td:nth-child(2) { white-space:normal; word-break:break-all; min-width:90px; }
-  .dup-line { font-size:11px; line-height:1.7; white-space:normal; min-width:300px; }
 
   /* 스크롤바 */
   ::-webkit-scrollbar { width: 9px; height: 9px; }
@@ -743,7 +741,7 @@
     <div class="card" id="previewCard" style="display:none">
       <div class="card-title">👁️ 필터링 결과 미리보기</div>
 
-      <!-- 입금 전 중복·이상징후 확인 결과 -->
+      <!-- 입금 전 반복 입금 계좌 확인 결과 -->
       <div id="preDupArea" style="margin-bottom:16px"></div>
 
       <div class="stats-row" id="statsRow"></div>
@@ -2051,7 +2049,7 @@ function processAndGenerate() {
     (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') + `)`;
   msg.className = 'msg-text' + (warnRows.length > 0 ? ' err' : ' ok');
   document.getElementById('btnDownload').disabled = result.length === 0;
-  runPreDupCheck();   // 입금 전 중복·이상징후 확인 (DB 조회 → 팝업)
+  runPreDupCheck();   // 입금 전 반복 입금 계좌 확인 (DB 조회 → 팝업)
   } catch(err) {
     console.error('필터링 오류:', err);
     const msg = document.getElementById('generateMsg');
@@ -2488,13 +2486,13 @@ function renderTable() {
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
       return `<span class="badge ${cls}" title="${w.msg}">${w.type}</span>`;
-    }).concat((r.dupFlags || []).map(f => `<span class="badge badge-red" title="${escHtml(f.msg)}">🚨 ${f.type}</span>`)).join(' ');
+    }).concat(r.accInfo ? [`<span class="badge ${r.accInfo.focus ? 'badge-red' : 'badge-yellow'}" title="${escHtml(r.accInfo.tags.join(', '))}">같은 계좌 ${r.accInfo.count}회</span>`] : []).join(' ');
 
     // 상부점 배지 색상
     const sangbuBadge = r.상부점 === '확인필요' ? 'badge-red' :
                         r.상부점 === '상부점 확인필요' ? 'badge-red' : 'badge-gray';
 
-    return `<tr class="${(r.dupFlags||[]).length?'row-dup':hasWarn?'row-warn':''}"${isDs?' style="text-decoration:line-through;opacity:.55"':''}>
+    return `<tr class="${r.accInfo&&r.accInfo.focus?'row-dup':hasWarn?'row-warn':''}"${isDs?' style="text-decoration:line-through;opacity:.55"':''}>
       <td class="mono" style="color:var(--text3)">${i+1}</td>
       <td><span class="badge ${srcBadge[r.source]||'badge-gray'}" style="text-decoration:none">${srcLabel[r.source]||r.source}</span></td>
       <td><b>${r.고객명}</b></td>
@@ -2553,7 +2551,7 @@ function makeSheet(rows, bankMemo) {
 // targetSangbu: 'all' = 전체, 또는 '웨이브넷'/'우신' 등 특정 상부점
 function downloadExcel(targetSangbu) {
   if (!state.filtered.length) return;
-  if (!confirmPreDup(state.filtered.filter(r => targetSangbu === 'all' || r.상부점 === targetSangbu))) return;
+  if (!confirmPreDup()) return;
   const todayStr = document.getElementById('todayDate').value.replace(/-/g,'');
 
   // 통장표시 값 결정
@@ -3072,13 +3070,16 @@ async function checkDuplicateClient(payments, payDate) {
 
 
 // ============================================================
-// 입금 전 중복·이상징후 확인 (필터링 직후 자동 실행)
+// 입금 전 계좌 확인 (필터링 직후 자동 실행)
+// 목적: 한 계좌로 유독 여러 번 입금되는 건(횡령 의심)을 입금 전에 발견
+//  - 가족 명의·집+가게 설치처럼 정상인 경우도 있으므로 자동 제외하지 않고 담당자가 판단
 // ============================================================
+const ACC_FOCUS_COUNT = 3;   // 이번 입금 포함 이 횟수 이상이면 '집중 계좌'(빨강)
 let _preDupRun = 0;
 state.preDup = { status: 'none' };   // none | running | done | failed
 
 // 같은 입금이 '입금 저장'과 '은행파일'로 두 번 저장돼 있으면 하나로 합침
-// (은행파일엔 고객명이 없어서, 그대로 두면 가족계좌도 중복으로 잡힘)
+// (그대로 두면 입금 횟수가 두 배로 세어짐)
 function mergeHistory(hist) {
   const groups = {};
   hist.forEach(h => {
@@ -3094,51 +3095,42 @@ function samePayee(a, b) {
 }
 
 // rows: 이번 이체 대상 / histRows: 같은 계좌의 과거 입금 / baseDate: 기준일
-// → 각 row에 dupFlags(확인 필요), dupFamily(가족계좌·정상) 표시
+// → 이번 포함 2회 이상 입금되는 계좌 목록 (횟수 많은 순). 각 row에는 r.accInfo 연결
 function analyzePreDup(rows, histRows, baseDate) {
-  const histMap = {}, batchMap = {};
-  histRows.forEach(h => {
-    const k = cleanAcc(h.acc);
-    (histMap[k] = histMap[k] || []).push({ date: s(h.date), amt: Number(h.amt) || 0, name: s(h.name), custName: s(h.custName) });
-  });
-  rows.forEach(r => { if (r.계좌번호) (batchMap[r.계좌번호] = batchMap[r.계좌번호] || []).push(r); });
-
+  const map = {};
   rows.forEach(r => {
-    r.dupFlags = []; r.dupFamily = false;
-    if (!r.계좌번호) return;
-    const cust = cleanNameClient(r.고객명 || r.수취인);
-    const line = h => `${h.date} ${h.amt.toLocaleString()}원 ${h.name}${h.custName && h.custName !== h.name ? ` (고객 ${h.custName})` : ''}`;
-    const today = [], past = [], other = [];
-
-    mergeHistory(histMap[r.계좌번호] || []).sort((a, b) => b.date.localeCompare(a.date)).forEach(h => {
-      if (!samePayee(h.name, r.수취인)) { other.push(h); return; }
-      const hc = cleanNameClient(h.custName);
-      if (hc && cust && hc !== cust) { r.dupFamily = true; return; }
-      (h.date === baseDate ? today : past).push(h);
-    });
-    const add = (type, list, tail) => {
-      if (list.length) r.dupFlags.push({ type, msg: list.slice(0, 3).map(line).join(' / ') + (list.length > 3 ? ` 외 ${list.length - 3}건` : '') + (tail || '') });
-    };
-    add('오늘 이미 입금', today);
-    add('중복입금 의심', past, past.some(h => h.amt === r.금액) ? ' — 금액까지 동일' : '');
-    add('예금주 불일치', other, ` — 같은 계좌인데 이번 예금주는 ${r.수취인 || '공란'}`);
-
-    // 이번 목록 안에서 같은 계좌
-    batchMap[r.계좌번호].filter(o => o !== r).forEach(o => {
-      const oc = cleanNameClient(o.고객명 || o.수취인);
-      const info = `${o.고객명_clean || o.고객명} ${o.금액.toLocaleString()}원 ${o.상품명}`;
-      if (!samePayee(o.수취인, r.수취인)) r.dupFlags.push({ type: '예금주 불일치', msg: `이번 목록에 같은 계좌, 다른 예금주: ${o.수취인} (${info})` });
-      else if (oc === cust) r.dupFlags.push({ type: '목록 내 중복', msg: `이번 목록에 같은 고객·계좌가 또 있음: ${info}` });
-      else r.dupFamily = true;
-    });
+    r.accInfo = null;
+    if (r.계좌번호) (map[r.계좌번호] = map[r.계좌번호] || { acc: r.계좌번호, rows: [], hist: [] }).rows.push(r);
   });
-  return rows.filter(r => r.dupFlags.length);
+  histRows.forEach(h => {
+    const g = map[cleanAcc(h.acc)];
+    if (g) g.hist.push({ date: s(h.date), amt: Number(h.amt) || 0, name: s(h.name), custName: s(h.custName), sangbu: s(h.sangbu) });
+  });
+
+  const groups = Object.values(map).filter(g => g.rows.length + g.hist.length > 1);
+  groups.forEach(g => {
+    g.hist = mergeHistory(g.hist).sort((a, b) => b.date.localeCompare(a.date));
+    g.count = g.rows.length + g.hist.length;
+    g.total = g.rows.reduce((a, r) => a + r.금액, 0) + g.hist.reduce((a, h) => a + h.amt, 0);
+    g.focus = g.count >= ACC_FOCUS_COUNT;
+    g.custs = [...new Set(g.rows.map(r => cleanNameClient(r.고객명 || r.수취인)).concat(g.hist.map(h => cleanNameClient(h.custName))).filter(Boolean))];
+    const payee = g.rows[0].수취인;
+
+    g.tags = [];
+    if (g.custs.length > 1) g.tags.push(`고객 ${g.custs.length}명`);
+    if (g.rows.some(r => !samePayee(r.수취인, payee)) || g.hist.some(h => !samePayee(h.name, payee))) g.tags.push('예금주 다름');
+    if (g.hist.some(h => h.date === baseDate)) g.tags.push('오늘 이미 입금');
+    if (g.rows.length > 1) g.tags.push(`이번 목록에 ${g.rows.length}건`);
+    if (g.hist.some(h => g.rows.some(r => r.금액 === h.amt))) g.tags.push('같은 금액 이력');
+    g.rows.forEach(r => { r.accInfo = g; });
+  });
+  return groups.sort((a, b) => b.count - a.count || b.custs.length - a.custs.length || b.total - a.total);
 }
 
 async function runPreDupCheck() {
   const run = ++_preDupRun;
   const rows = state.filtered;
-  rows.forEach(r => { r.dupFlags = []; });
+  rows.forEach(r => { r.accInfo = null; });
   document.getElementById('preDupModal').style.display = 'none';
   if (!rows.length) { state.preDup = { status: 'none' }; renderPreDup(); return; }
   state.preDup = { status: 'running' };
@@ -3155,43 +3147,47 @@ async function runPreDupCheck() {
       if (!data || !data.ok) throw new Error((data && data.error) || '응답 없음');
       hist = hist.concat(data.rows || []);
     }
-    const flagged = analyzePreDup(rows, hist, document.getElementById('todayDate').value);
-    next = { status: 'done', flagged, family: rows.filter(r => r.dupFamily && !r.dupFlags.length).length, noAcc: rows.filter(r => !r.계좌번호).length };
+    const groups = analyzePreDup(rows, hist, document.getElementById('todayDate').value);
+    next = { status: 'done', groups, focus: groups.filter(g => g.focus).length, noAcc: rows.filter(r => !r.계좌번호).length };
   } catch (e) {
     if (run !== _preDupRun) return;
     next = { status: 'failed', error: e.message || String(e) };
   }
   state.preDup = next;
-  dbgLog(`[입금전 중복확인] ${next.status === 'done' ? `확인필요 ${next.flagged.length}건 / 전체 ${rows.length}건` : '실패: ' + next.error}`);
+  dbgLog(`[입금전 계좌확인] ${next.status === 'done' ? `집중 ${next.focus}개 / 반복 ${next.groups.length}개 계좌` : '실패: ' + next.error}`);
   renderPreDup();
   renderTable();
-  if (next.status === 'failed' || next.flagged.length) openPreDupModal();
+  if (next.status === 'failed' || next.groups.length) openPreDupModal();
 }
 
-function preDupTable(flagged) {
-  const src = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통', daesung:'대성' };
+function preDupTable(groups) {
+  const won = n => n.toLocaleString() + '원';
   return `<div class="table-wrap"><table>
-    <thead><tr><th>구분</th><th>고객명</th><th>예금주</th><th>계좌번호</th><th>이번 금액</th><th>상부점</th><th>확인할 내용</th></tr></thead>
-    <tbody>${flagged.map(r => `<tr>
-      <td><span class="badge badge-gray">${src[r.source] || escHtml(r.source)}</span></td>
-      <td><b>${escHtml(r.고객명)}</b></td>
-      <td>${escHtml(r.수취인)}</td>
-      <td class="mono">${escHtml(r.계좌번호)}</td>
-      <td class="mono" style="font-weight:700">${r.금액.toLocaleString()}</td>
-      <td>${escHtml(r.상부점)}</td>
-      <td><div class="dup-line">${r.dupFlags.map(f => `<span class="badge badge-red">${f.type}</span> ${escHtml(f.msg)}`).join('<br>')}</div></td>
+    <thead><tr><th>입금 횟수</th><th>계좌 · 예금주</th><th>누적 금액</th><th>이번 입금</th><th>확인할 점</th><th>과거 입금</th></tr></thead>
+    <tbody>${groups.map(g => `<tr style="vertical-align:top">
+      <td><span class="badge ${g.focus ? 'badge-red' : 'badge-yellow'}">${g.focus ? '🚨 ' : ''}${g.count}회</span></td>
+      <td><span class="mono">${escHtml(g.acc)}</span><div style="color:var(--text2)">${escHtml(g.rows[0].은행)} · <b>${escHtml(g.rows[0].수취인)}</b></div></td>
+      <td class="mono" style="font-weight:700">${won(g.total)}</td>
+      <td>${g.rows.map(r => `<div><b>${escHtml(r.고객명)}</b> ${won(r.금액)}<div style="color:var(--text2);font-size:11px">${escHtml([r.상품명, r.협력점, r.상부점].filter(Boolean).join(' · '))}</div></div>`).join('')}</td>
+      <td style="white-space:normal;min-width:110px;line-height:2">${g.tags.map(x => `<span class="badge ${x === '같은 금액 이력' ? 'badge-gray' : 'badge-red'}">${x}</span>`).join(' ') || '-'}</td>
+      <td>${g.hist.length ? `<details${g.focus ? ' open' : ''}><summary style="cursor:pointer;color:var(--accent-2);font-weight:600">${g.hist.length}건 (최근 ${escHtml(g.hist[0].date)})</summary>
+        <div style="max-height:150px;overflow:auto;font-size:11px;line-height:1.8">${g.hist.map(h => `<div>${escHtml(h.date)} · ${won(h.amt)} · 고객 ${escHtml(h.custName || '기록없음')} · 예금주 ${escHtml(h.name || '-')}${h.sangbu ? ' · ' + escHtml(h.sangbu) : ''}</div>`).join('')}</div></details>` : '없음'}</td>
     </tr>`).join('')}</tbody></table></div>`;
+}
+
+function preDupSummary(d) {
+  return `한 계좌에 <b>${ACC_FOCUS_COUNT}회 이상 ${d.focus}개</b>, 2회 ${d.groups.length - d.focus}개 (이번 입금 포함, 최근 2년)` +
+    (d.noAcc ? ` · 계좌 없는 ${d.noAcc}건은 확인 못 했어요` : '');
 }
 
 function renderPreDup() {
   const el = document.getElementById('preDupArea');
   const d = state.preDup;
   const box = (cls, html) => `<div class="alert ${cls}" style="margin-bottom:8px"><span>${html}</span></div>`;
-  const extra = [d.family ? `가족계좌 ${d.family}건은 정상으로 봤어요` : '', d.noAcc ? `계좌 없는 ${d.noAcc}건은 확인 못 했어요` : ''].filter(Boolean).join(' · ');
-  if (d.status === 'running') el.innerHTML = box('alert-info', '🔍 과거 입금내역과 대조하는 중…');
-  else if (d.status === 'failed') el.innerHTML = box('alert-red', `❌ <b>중복확인을 못 했어요.</b> ${escHtml(d.error)} <button class="page-btn" onclick="runPreDupCheck()">다시 확인</button>`);
-  else if (d.status === 'done' && d.flagged.length) el.innerHTML = box('alert-red', `🚨 <b>입금 전 확인 필요 ${d.flagged.length}건</b> — 중복입금·이상징후가 있어요. ${extra}`) + preDupTable(d.flagged);
-  else if (d.status === 'done') el.innerHTML = box('alert-info', `✅ <b>중복입금 의심 건이 없어요.</b> ${extra}`);
+  if (d.status === 'running') el.innerHTML = box('alert-info', '🔍 계좌별 과거 입금내역을 확인하는 중…');
+  else if (d.status === 'failed') el.innerHTML = box('alert-red', `❌ <b>계좌 확인을 못 했어요.</b> ${escHtml(d.error)} <button class="page-btn" onclick="runPreDupCheck()">다시 확인</button>`);
+  else if (d.status === 'done' && d.groups.length) el.innerHTML = box(d.focus ? 'alert-red' : 'alert-warn', `🚨 <b>반복 입금 계좌</b> — ${preDupSummary(d)}`) + preDupTable(d.groups);
+  else if (d.status === 'done') el.innerHTML = box('alert-info', `✅ <b>반복 입금되는 계좌가 없어요.</b>${d.noAcc ? ` 계좌 없는 ${d.noAcc}건은 확인 못 했어요` : ''}`);
   else el.innerHTML = '';
 }
 
@@ -3199,9 +3195,9 @@ function openPreDupModal() {
   const d = state.preDup, m = document.getElementById('preDupModal');
   const failed = d.status === 'failed';
   m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">
-    <h3>${failed ? '❌ 중복입금 확인을 못 했어요' : `🚨 중복입금 확인하세요 — ${d.flagged.length}건`}</h3>
-    <div class="msg-text">${failed ? `${escHtml(d.error)}<br>이 상태로 입금하면 중복을 걸러낼 수 없어요.` : '아직 입금 전이에요. 아래 건을 확인하고, 중복이면 이체 파일에서 빼주세요.'}</div>
-    ${failed ? '<div style="height:16px"></div>' : preDupTable(d.flagged)}
+    <h3>${failed ? '❌ 계좌 확인을 못 했어요' : '🚨 같은 계좌로 반복 입금되는 건이 있어요'}</h3>
+    <div class="msg-text">${failed ? `${escHtml(d.error)}<br>이 상태로는 한 계좌에 몰린 입금을 찾을 수 없어요.` : `${preDupSummary(d)}<br>가족 명의나 추가 설치(집·가게)일 수 있으니 어떤 건인지 확인해주세요. 이체 파일에서 자동으로 빠지지 않아요.`}</div>
+    ${failed ? '<div style="height:16px"></div>' : preDupTable(d.groups)}
     <div class="btn-row" style="justify-content:flex-end">
       ${failed ? '<button class="btn btn-outline" onclick="runPreDupCheck()">다시 확인</button>' : ''}
       <button class="btn btn-primary" onclick="document.getElementById('preDupModal').style.display='none'">확인했어요</button>
@@ -3210,16 +3206,11 @@ function openPreDupModal() {
   m.style.display = 'flex';
 }
 
-// 다운로드 직전 한 번 더 확인 (받으려는 파일에 들어가는 건만)
-function confirmPreDup(rows) {
-  const d = state.preDup;
-  if (d.status === 'running') { alert('중복입금 확인이 아직 끝나지 않았어요. 잠시 후 다시 눌러주세요.'); return false; }
-  if (d.status === 'failed') return confirm('⚠️ 중복입금 확인을 못 한 상태입니다.\n그래도 다운로드할까요?');
-  const f = rows.filter(r => (r.dupFlags || []).length);
-  if (!f.length) return true;
-  return confirm(`🚨 이 파일에 중복·이상징후 ${f.length}건이 들어있습니다.\n\n` +
-    f.slice(0, 10).map(r => `· ${r.고객명} ${r.금액.toLocaleString()}원 — ${[...new Set(r.dupFlags.map(x => x.type))].join(', ')}`).join('\n') +
-    (f.length > 10 ? `\n  외 ${f.length - 10}건` : '') + '\n\n그대로 다운로드할까요?');
+// 확인이 끝나지 않은 상태로 다운로드하는 것만 막음 (반복 계좌는 팝업에서 이미 안내)
+function confirmPreDup() {
+  if (state.preDup.status === 'running') { alert('계좌 확인이 아직 끝나지 않았어요. 잠시 후 다시 눌러주세요.'); return false; }
+  if (state.preDup.status === 'failed') return confirm('⚠️ 반복 입금 계좌를 확인하지 못한 상태입니다.\n그래도 다운로드할까요?');
+  return true;
 }
 
 // ============================================================
@@ -3238,6 +3229,11 @@ function verNewer(a, b) {
   return false;
 }
 
+// 웨일·크롬 둘 다 같은 확장앱 사용 — 설치 화면 주소와 메뉴 이름만 다름
+const EXT_BROWSER = /Whale\//.test(navigator.userAgent)
+  ? { name: '웨일', url: 'whale://extensions', load: '압축해제된 확장앱 설치' }
+  : { name: '크롬', url: 'chrome://extensions', load: '압축해제된 확장 프로그램 로드' };
+
 async function checkExtension() {
   const chip = document.getElementById('extChip'), toast = document.getElementById('extToast');
   let latest = '';
@@ -3254,11 +3250,11 @@ async function checkExtension() {
   if (Date.now() < _extSnoozeUntil) return;
   toast.innerHTML = `
     <h4>${cur ? '🔔 확장앱이 업데이트됐어요' : '🔔 확장앱을 설치해주세요'}</h4>
-    <p>${cur ? `지금 v${escHtml(cur)} → 최신 v${escHtml(latest)}` : `workline 가져오기에 필요해요 (최신 v${escHtml(latest)})`}</p>
+    <p>${cur ? `${EXT_BROWSER.name}에 설치된 v${escHtml(cur)} → 최신 v${escHtml(latest)}` : `이 ${EXT_BROWSER.name}에 설치가 필요해요 (최신 v${escHtml(latest)})`}</p>
     <ol>
       <li>아래 버튼으로 파일을 받아 압축 풀기</li>
-      ${cur ? '<li>기존 확장앱 폴더에 덮어쓰기</li><li>주소창에 <b>whale://extensions</b> → 확장앱의 새로고침(↻)</li>'
-            : '<li>주소창에 <b>whale://extensions</b> → 개발자 모드 켜기</li><li>압축해제된 확장앱 설치 → 압축 푼 폴더 선택</li>'}
+      ${cur ? `<li>기존 확장앱 폴더에 덮어쓰기</li><li>주소창에 <b>${EXT_BROWSER.url}</b> → 확장앱의 새로고침(↻)</li>`
+            : `<li>주소창에 <b>${EXT_BROWSER.url}</b> → 개발자 모드 켜기</li><li>${EXT_BROWSER.load} → 압축 푼 폴더 선택</li>`}
       <li>이 페이지 새로고침(F5)</li>
     </ol>
     <div class="btn-row">
