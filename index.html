@@ -1846,6 +1846,10 @@ function rowToTransfer(row, source) {
       warnings.push({ type: '접수경로 오류', msg: `■/□ 협력점인데 접수경로='${gyeonno}' (판매점이어야 함)` });
     }
 
+    // 우신기술사업부인데 접수경로가 '우신현장'이 아니면 경고
+    const routeWarn = techRouteWarning(row);
+    if (routeWarn) warnings.push(routeWarn);
+
     // 대성 건: 접점코드가 '대성(상권사업부)' 아니면 오류 (1차 데이터 입력 시 확인)
     // 단, 이름(키워드) 기반 대성 건은 접점코드가 달라서 정상이므로 검사 제외
     if (isDaesung(row)) {
@@ -1998,8 +2002,10 @@ function processAndGenerate() {
       // 개통 전용: 접수경로 = 협력점
       const gyeonno = s(row['접수경로']).trim();
       if (!gyeonno.includes('협력점')) { excluded.push({ row, source:'개통', reason:`접수경로 불일치 — 협력점만 해당 (현재: ${gyeonno})`, reasonType:'개통' }); continue; }
-      // 우신기술사업부 = 대성에서 지급 → 제외하지 않고 대성 건(source:'daesung')으로 분류됨
-      // (isDaesung → rowToTransfer에서 상부점 '대성' + source 'daesung' 처리, 아래 지급예정 체크는 통과)
+      // 우신기술사업부는 접수경로가 협력점으로 뜨지만 실제는 자점 → 개통에서 제외
+      if (isTechDept(row)) {
+        excluded.push({ row, source:'개통', reason:'우신기술사업부 (자점) — 개통 대상 아님', reasonType:'개통' }); continue;
+      }
       // 개통 전용: 지급예정일 없어야 함 (있으면 협력파일 중복)
       const jigeup = s(row['지급예정']).trim();
       if (jigeup && jigeup !== '' && jigeup !== '-' && jigeup !== '0') { excluded.push({ row, source:'개통', reason:`협력파일 중복 — 지급예정일 이미 등록됨 (${jigeup.slice(0,10)})`, reasonType:'개통' }); continue; }
@@ -2030,6 +2036,18 @@ function processAndGenerate() {
       협력점: (s(e.row['협력점']) || s(e.row['접점코드'])).trim(),
       warnings: [{ type: '개통상태확인', msg: `개통상태 '${s(e.row['개통상태']).trim()||'없음'}'인데 지급예정일(${s(e.row['지급예정']).trim().slice(0,10)}) 반영됨 — 이체 제외, 확인요` }],
     }));
+  // [판매경로 확인]: 접수경로가 협력점으로 잘못 들어가 개통에서 빠진 우신기술사업부 건
+  const rowKey = r => [r['고객명'], r['상품명'], r['가입.번호'], r['사은품계좌'], r['현금']].map(v => s(v).trim()).join('|');
+  const inResult = new Set(result.map(r => rowKey(r._raw)));
+  state.routeCheck = excluded
+    .filter(e => e.source === '개통' && e.reason.indexOf('우신기술사업부') === 0 && techRouteWarning(e.row) && !inResult.has(rowKey(e.row)))
+    .map(e => ({
+      source: 'jajeom',
+      고객명: s(e.row['고객명']).trim(),
+      상품명: s(e.row['상품명']).trim(),
+      협력점: (s(e.row['협력점']) || s(e.row['접점코드'])).trim(),
+      warnings: [{ ...techRouteWarning(e.row), msg: techRouteWarning(e.row).msg + ' — 개통 목록에서 빠짐, 이번 이체에 없음' }],
+    }));
   // 대성 건은 result 안에 source='daesung' OR 상부점='대성'으로 포함
   state.daesungFiltered = result.filter(r => r.상부점 === '대성');
   dbgLog(`[대성] ${state.daesungFiltered.length}건 포함`);
@@ -2046,7 +2064,8 @@ function processAndGenerate() {
   const gcCnt = (state.gaetongCheck || []).length;
   msg.textContent = `총 ${result.length}건 추출 (경고 ${warnRows.length}건` +
     (gcCnt ? `, 개통확인 필요 ${gcCnt}건` : '') +
-    (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') + `)`;
+    (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') +
+    (state.routeCheck.length ? `, 판매경로 확인 ${state.routeCheck.length}건` : '') + `)`;
   msg.className = 'msg-text' + (warnRows.length > 0 ? ' err' : ' ok');
   document.getElementById('btnDownload').disabled = result.length === 0;
   runPreDupCheck();   // 입금 전 반복 입금 계좌 확인 (DB 조회 → 팝업)
@@ -2317,8 +2336,16 @@ function renderSangbuButtons() {
 // 대성 건 판별: 협력점에 '상권사업부' 포함 OR 상부점에 '대성' 포함
 // 대성 법인 건으로 처리할 추가 키워드 (협력점/고객명/상부점 어디에 있든 매칭)
 // 새 대성 건이 나오면 여기에 추가하면 됨
-// '우신기술사업부' = 대성에서 지급 → 상부점 '대성'으로 잡고 대성 파일로 분류
-const DAESUNG_KEYS = ['인덕원스노우안과', '우신기술사업부'];
+const DAESUNG_KEYS = ['인덕원스노우안과'];
+// 우신기술사업부 = 우리 자점 (대성 아님). 접수경로(판매경로)는 '우신현장'이어야 정상
+function isTechDept(row) {
+  return s(row['협력점']).includes('우신기술사업부') || s(row['상부점']).includes('우신기술사업부');
+}
+function techRouteWarning(row) {
+  const route = s(row['접수경로']).trim();
+  if (!isTechDept(row) || route.replace(/\s/g,'').includes('우신현장')) return null;
+  return { type: '판매경로 확인', msg: `우신기술사업부인데 접수경로가 '${route || '없음'}' (우신현장이어야 함)` };
+}
 // 이름(키워드) 기반 대성 건인지 — 이 경우 접점코드 '대성(상권사업부)' 검사는 제외
 function isDaesungByKey(row) {
   const hyeomnyeokjeom = s(row['협력점']).trim();
@@ -2380,7 +2407,8 @@ function renderPreview() {
   const data = state.filtered;
   const warns = state.warns;
   const statusCheck = state.statusCheck || [];
-  const allWarns = warns.concat(statusCheck);
+  const routeCheck = state.routeCheck || [];
+  const allWarns = warns.concat(statusCheck, routeCheck);
 
   const cnt = {
     jajeom: data.filter(r=>r.source==='jajeom').length,
@@ -2426,6 +2454,7 @@ function renderPreview() {
     document.getElementById('warnSummary').innerHTML =
       `⚠️ 확인 필요 <b>${allWarns.length}건</b> — 대량이체 포함 ${warns.length}건` +
       (statusCheck.length ? ` · <b style="color:var(--red)">[개통상태확인] ${statusCheck.length}건 (이체 제외)</b>` : '') +
+      (routeCheck.length ? ` · <b style="color:var(--red)">[판매경로 확인] ${routeCheck.length}건 (이체 제외)</b>` : '') +
       `. 수기 검토 후 처리하세요.`;
 
     const srcLabel = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통', daesung:'대성' };
@@ -2439,6 +2468,7 @@ function renderPreview() {
                    w.type === '입금정보 공란'       ? 'badge-red' :
                    w.type === '접수경로 오류'       ? 'badge-red' :
                    w.type === '개인계좌 확인요청'    ? 'badge-red' :
+                   w.type === '판매경로 확인'       ? 'badge-red' :
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
         return `<span class="badge ${cls}">${w.type}</span> <span style="color:var(--text2);font-size:11px">${w.msg}</span>`;
@@ -2483,6 +2513,7 @@ function renderTable() {
                    w.type === '입금정보 공란'       ? 'badge-red' :
                    w.type === '접수경로 오류'       ? 'badge-red' :
                    w.type === '개인계좌 확인요청'    ? 'badge-red' :
+                   w.type === '판매경로 확인'       ? 'badge-red' :
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
       return `<span class="badge ${cls}" title="${w.msg}">${w.type}</span>`;
