@@ -453,6 +453,23 @@
   .page-btn:disabled { opacity:.4;cursor:not-allowed; }
   .pagination { display:flex;gap:4px;align-items:center;margin-top:12px; }
 
+  /* 확장앱 업데이트 알림 (오른쪽 아래 — 가져오기 버튼 위) */
+  .ext-chip { font-size:11px; font-weight:700; padding:4px 11px; border-radius:999px; white-space:nowrap; background:var(--gray-bg); color:var(--gray); }
+  .ext-chip.ok { background:var(--green-bg); color:var(--green); }
+  .ext-chip.bad { background:var(--red-bg); color:var(--red); }
+  .ext-toast { position:fixed; right:20px; bottom:78px; z-index:900; width:320px; max-width:calc(100vw - 40px); background:#fff; border:1px solid var(--accent); border-radius:var(--radius); box-shadow:var(--shadow-lg); padding:16px 18px; }
+  .ext-toast h4 { font-size:14px; margin-bottom:4px; color:var(--accent-2); }
+  .ext-toast p { font-size:12px; color:var(--text2); }
+  .ext-toast ol { font-size:12px; margin:8px 0 12px 18px; line-height:1.75; }
+
+  /* 입금 전 중복확인 팝업 */
+  .modal-bg { position:fixed; inset:0; z-index:1000; background:rgba(60,20,40,.38); display:flex; align-items:center; justify-content:center; padding:20px; }
+  .modal-box { background:#fff; border-radius:18px; box-shadow:var(--shadow-lg); width:1080px; max-width:100%; max-height:86vh; display:flex; flex-direction:column; padding:22px 24px; }
+  .modal-box h3 { font-size:17px; margin-bottom:4px; }
+  .modal-box .table-wrap { overflow:auto; margin:14px 0; }
+  .modal-box td:nth-child(2) { white-space:normal; word-break:break-all; min-width:90px; }
+  .dup-line { font-size:11px; line-height:1.7; white-space:normal; min-width:300px; }
+
   /* 스크롤바 */
   ::-webkit-scrollbar { width: 9px; height: 9px; }
   ::-webkit-scrollbar-track { background: transparent; }
@@ -507,9 +524,7 @@
   <div style="margin-left:auto;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
     <a href="saeumpum-whale-extension.zip" download
        style="text-decoration:none;background:var(--accent);color:#fff;border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 확장앱</a>
-    <a href="workline_bookmarklet.txt" download
-       style="text-decoration:none;background:#fff;color:var(--accent);border:1px solid var(--accent);border-radius:6px;padding:5px 11px;font-size:11px;font-weight:700;white-space:nowrap;">⬇️ 북마크</a>
-    <span style="font-size:10px;color:var(--text2);white-space:nowrap;" title="workline 가져오기 도구 버전">v3.7 · 2026-12-11</span>
+    <span class="ext-chip" id="extChip" title="이 PC에 설치된 확장앱 버전">확장앱 확인 중…</span>
   </div>
   <div class="date-badge" id="todayBadge" style="margin-left:12px;">TODAY: ----</div>
 </header>
@@ -671,20 +686,11 @@
         </div>
       </div>
 
-      <!-- workline 붙여넣기 -->
-      <div style="margin-bottom:12px;padding:12px 14px;background:var(--accent-bg);border:1px solid var(--border);border-radius:var(--radius-sm);">
-        <div style="font-size:12px;font-weight:700;color:var(--accent);margin-bottom:6px;">🔗 workline에서 붙여넣기 (북마클릿 1회 → 자점·협력·개통 한번에)</div>
-        <div style="font-size:11px;color:var(--text2);margin-bottom:8px;">workline에서 북마크 클릭 → 복사된 데이터를 아래에 붙여넣고 <b>적용</b>을 누르면 3종이 자동 분배됩니다. (기준일도 자동 설정)</div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
-          <button class="btn btn-primary" onclick="applyWorkline()" style="padding:6px 16px;">📥 붙여넣기 적용</button>
-          <span style="font-size:11px;color:var(--text3);">단일 유형만 넣을 땐 →</span>
-          <select id="worklineType" style="padding:5px 9px;border:1px solid var(--border);border-radius:5px;font-size:12px;">
-            <option value="jajeom">자점</option>
-            <option value="hyeomnyeok">협력</option>
-            <option value="gaetong">개통</option>
-          </select>
-        </div>
-        <textarea id="worklinePaste" placeholder="workline 북마클릿 실행 → 복사된 데이터를 여기에 붙여넣기 (Ctrl+V) → 적용" style="width:100%;height:56px;border:1px solid var(--border);border-radius:5px;padding:8px;font-size:12px;font-family:monospace;box-sizing:border-box;"></textarea>
+      <div class="alert alert-info">💡 <span>오른쪽 아래 <b>📥 workline 가져오기</b> 버튼(확장앱)을 누르면 자점·협력·개통이 한번에 들어옵니다. 위 칸은 엑셀을 직접 올릴 때만 쓰세요.</span></div>
+      <!-- 확장앱이 데이터를 넣는 통로 — 화면엔 안 보이지만 지우면 확장앱 가져오기가 멈춤 -->
+      <div style="display:none" aria-hidden="true">
+        <textarea id="worklinePaste"></textarea>
+        <button onclick="applyWorkline()"></button>
       </div>
 
       <!-- 통장표시 선택 -->
@@ -736,6 +742,9 @@
     <!-- 결과 미리보기 -->
     <div class="card" id="previewCard" style="display:none">
       <div class="card-title">👁️ 필터링 결과 미리보기</div>
+
+      <!-- 입금 전 중복·이상징후 확인 결과 -->
+      <div id="preDupArea" style="margin-bottom:16px"></div>
 
       <div class="stats-row" id="statsRow"></div>
 
@@ -963,7 +972,7 @@
 
 
   <!-- ===== 탭1: 중복 체크 ===== -->
-      <div class="panel active" id="tab-dup">
+      <div class="panel" id="tab-dup">
         <div class="card">
           <div class="card-title">📂 입금 예정 파일 업로드</div>
           <div class="alert alert-info">
@@ -1181,6 +1190,9 @@
       </div>
 
 </div><!-- /main -->
+
+<div class="ext-toast" id="extToast" style="display:none"></div>
+<div class="modal-bg" id="preDupModal" style="display:none"></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -1718,56 +1730,15 @@ function importWorklinePayload(obj) {
   return total;
 }
 
-// workline → 앱 자동 전송 수신 (북마클릿이 postMessage로 보냄)
-let _wlLastImport = 0;
-window.addEventListener('message', function (ev) {
-  if (ev.origin !== 'https://workline.kr') return;           // 출처 검증: workline만 허용
-  const d = ev.data;
-  if (!d || d.type !== 'saeumpum-workline' || !d.payload) return;
-  // ack 먼저 보내서 북마클릿의 재전송을 즉시 멈춤
-  try { if (ev.source) ev.source.postMessage({ type: 'saeumpum-ack' }, ev.origin); } catch (e) {}
-  // 중복 전송(재시도) 무시 — 3초 이내 반복 수신은 스킵
-  const now = Date.now();
-  if (now - _wlLastImport < 3000) return;
-  _wlLastImport = now;
-  const n = importWorklinePayload(d.payload);
-  try { window.focus(); } catch (e) {}
-  alert(`🔗 workline에서 ${n}건 자동으로 불러왔습니다!\n'⚡ 필터링 & 미리보기'를 누르세요.`);
-});
-// 북마클릿이 연 창이면 "준비됨" 신호를 opener(workline)로 보냄
-try { if (window.opener) window.opener.postMessage({ type: 'saeumpum-ready' }, 'https://workline.kr'); } catch (e) {}
-
-// workline 북마클릿 데이터 붙여넣기 (수동 백업 경로)
-//  - 통합 객체 {_meta,jajeom,hyeomnyeok,gaetong} → 3종 한번에 적재
-//  - 단일 배열 → 드롭다운에서 고른 유형에 적재
+// 확장앱이 숨김칸(worklinePaste)에 통합 객체 {_meta,jajeom,hyeomnyeok,gaetong,gaetongCheck}를 넣고 호출
 function applyWorkline() {
-  const ta  = document.getElementById('worklinePaste');
-  const txt = (ta.value || '').trim();
-  if (!txt) { alert('workline 북마클릿으로 복사한 데이터를 붙여넣어 주세요.'); return; }
-  let parsed;
-  try { parsed = JSON.parse(txt); }
-  catch (e) { alert('데이터 형식 오류(JSON 아님). 북마클릿을 다시 실행해 복사한 내용을 그대로 붙여넣어 주세요.\n\n' + e.message); return; }
-
-  // 단일 배열 (구버전/수동)
-  if (Array.isArray(parsed)) {
-    if (!parsed.length) { alert('데이터가 비어있습니다. (0건)'); return; }
-    const key = document.getElementById('worklineType').value;
-    loadWorklineKey(key, parsed);
-    checkGenerateReady();
-    ta.value = '';
-    alert(`${key} 자리에 ${parsed.length}건 적용 완료!\n'필터링 & 미리보기'를 누르세요.`);
-    return;
-  }
-
-  // 통합 객체
-  if (parsed && typeof parsed === 'object') {
-    const n = importWorklinePayload(parsed);
-    if (!n) { alert('자점/협력/개통 데이터가 없습니다. 북마클릿 결과를 다시 확인해주세요.'); return; }
-    ta.value = '';
-    alert(`workline 전체 적용 완료! (${n}건)\n이제 '필터링 & 미리보기'를 누르세요.`);
-    return;
-  }
-  alert('알 수 없는 데이터 형식입니다.');
+  const ta = document.getElementById('worklinePaste');
+  let parsed = null;
+  try { parsed = JSON.parse(ta.value); } catch (e) {}
+  ta.value = '';
+  const n = importWorklinePayload(parsed);
+  if (!n) { alert('workline에서 가져온 자점/협력/개통 데이터가 0건입니다.\nworkline 조회 결과를 확인해주세요.'); return; }
+  alert(`workline 가져오기 완료! (${n}건)\n이제 '필터링 & 미리보기'를 누르세요.`);
 }
 
 function checkVerifyReady() {
@@ -2080,6 +2051,7 @@ function processAndGenerate() {
     (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') + `)`;
   msg.className = 'msg-text' + (warnRows.length > 0 ? ' err' : ' ok');
   document.getElementById('btnDownload').disabled = result.length === 0;
+  runPreDupCheck();   // 입금 전 중복·이상징후 확인 (DB 조회 → 팝업)
   } catch(err) {
     console.error('필터링 오류:', err);
     const msg = document.getElementById('generateMsg');
@@ -2516,13 +2488,13 @@ function renderTable() {
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
       return `<span class="badge ${cls}" title="${w.msg}">${w.type}</span>`;
-    }).join(' ');
+    }).concat((r.dupFlags || []).map(f => `<span class="badge badge-red" title="${escHtml(f.msg)}">🚨 ${f.type}</span>`)).join(' ');
 
     // 상부점 배지 색상
     const sangbuBadge = r.상부점 === '확인필요' ? 'badge-red' :
                         r.상부점 === '상부점 확인필요' ? 'badge-red' : 'badge-gray';
 
-    return `<tr class="${hasWarn?'row-warn':''}"${isDs?' style="text-decoration:line-through;opacity:.55"':''}>
+    return `<tr class="${(r.dupFlags||[]).length?'row-dup':hasWarn?'row-warn':''}"${isDs?' style="text-decoration:line-through;opacity:.55"':''}>
       <td class="mono" style="color:var(--text3)">${i+1}</td>
       <td><span class="badge ${srcBadge[r.source]||'badge-gray'}" style="text-decoration:none">${srcLabel[r.source]||r.source}</span></td>
       <td><b>${r.고객명}</b></td>
@@ -2581,6 +2553,7 @@ function makeSheet(rows, bankMemo) {
 // targetSangbu: 'all' = 전체, 또는 '웨이브넷'/'우신' 등 특정 상부점
 function downloadExcel(targetSangbu) {
   if (!state.filtered.length) return;
+  if (!confirmPreDup(state.filtered.filter(r => targetSangbu === 'all' || r.상부점 === targetSangbu))) return;
   const todayStr = document.getElementById('todayDate').value.replace(/-/g,'');
 
   // 통장표시 값 결정
@@ -3098,6 +3071,209 @@ async function checkDuplicateClient(payments, payDate) {
 }
 
 
+// ============================================================
+// 입금 전 중복·이상징후 확인 (필터링 직후 자동 실행)
+// ============================================================
+let _preDupRun = 0;
+state.preDup = { status: 'none' };   // none | running | done | failed
+
+// 같은 입금이 '입금 저장'과 '은행파일'로 두 번 저장돼 있으면 하나로 합침
+// (은행파일엔 고객명이 없어서, 그대로 두면 가족계좌도 중복으로 잡힘)
+function mergeHistory(hist) {
+  const groups = {};
+  hist.forEach(h => {
+    const k = `${h.date}|${h.amt}|${s(h.name).replace(/\s/g,'')}`;
+    (groups[k] = groups[k] || { named: [], blank: [] })[s(h.custName).trim() ? 'named' : 'blank'].push(h);
+  });
+  return Object.values(groups).flatMap(g => g.named.concat(g.blank.slice(g.named.length)));
+}
+
+function samePayee(a, b) {
+  a = s(a).replace(/\s/g,''); b = s(b).replace(/\s/g,'');
+  return !a || !b || a.includes(b) || b.includes(a);
+}
+
+// rows: 이번 이체 대상 / histRows: 같은 계좌의 과거 입금 / baseDate: 기준일
+// → 각 row에 dupFlags(확인 필요), dupFamily(가족계좌·정상) 표시
+function analyzePreDup(rows, histRows, baseDate) {
+  const histMap = {}, batchMap = {};
+  histRows.forEach(h => {
+    const k = cleanAcc(h.acc);
+    (histMap[k] = histMap[k] || []).push({ date: s(h.date), amt: Number(h.amt) || 0, name: s(h.name), custName: s(h.custName) });
+  });
+  rows.forEach(r => { if (r.계좌번호) (batchMap[r.계좌번호] = batchMap[r.계좌번호] || []).push(r); });
+
+  rows.forEach(r => {
+    r.dupFlags = []; r.dupFamily = false;
+    if (!r.계좌번호) return;
+    const cust = cleanNameClient(r.고객명 || r.수취인);
+    const line = h => `${h.date} ${h.amt.toLocaleString()}원 ${h.name}${h.custName && h.custName !== h.name ? ` (고객 ${h.custName})` : ''}`;
+    const today = [], past = [], other = [];
+
+    mergeHistory(histMap[r.계좌번호] || []).sort((a, b) => b.date.localeCompare(a.date)).forEach(h => {
+      if (!samePayee(h.name, r.수취인)) { other.push(h); return; }
+      const hc = cleanNameClient(h.custName);
+      if (hc && cust && hc !== cust) { r.dupFamily = true; return; }
+      (h.date === baseDate ? today : past).push(h);
+    });
+    const add = (type, list, tail) => {
+      if (list.length) r.dupFlags.push({ type, msg: list.slice(0, 3).map(line).join(' / ') + (list.length > 3 ? ` 외 ${list.length - 3}건` : '') + (tail || '') });
+    };
+    add('오늘 이미 입금', today);
+    add('중복입금 의심', past, past.some(h => h.amt === r.금액) ? ' — 금액까지 동일' : '');
+    add('예금주 불일치', other, ` — 같은 계좌인데 이번 예금주는 ${r.수취인 || '공란'}`);
+
+    // 이번 목록 안에서 같은 계좌
+    batchMap[r.계좌번호].filter(o => o !== r).forEach(o => {
+      const oc = cleanNameClient(o.고객명 || o.수취인);
+      const info = `${o.고객명_clean || o.고객명} ${o.금액.toLocaleString()}원 ${o.상품명}`;
+      if (!samePayee(o.수취인, r.수취인)) r.dupFlags.push({ type: '예금주 불일치', msg: `이번 목록에 같은 계좌, 다른 예금주: ${o.수취인} (${info})` });
+      else if (oc === cust) r.dupFlags.push({ type: '목록 내 중복', msg: `이번 목록에 같은 고객·계좌가 또 있음: ${info}` });
+      else r.dupFamily = true;
+    });
+  });
+  return rows.filter(r => r.dupFlags.length);
+}
+
+async function runPreDupCheck() {
+  const run = ++_preDupRun;
+  const rows = state.filtered;
+  rows.forEach(r => { r.dupFlags = []; });
+  document.getElementById('preDupModal').style.display = 'none';
+  if (!rows.length) { state.preDup = { status: 'none' }; renderPreDup(); return; }
+  state.preDup = { status: 'running' };
+  renderPreDup();
+
+  let next;
+  try {
+    const accs = [...new Set(rows.map(r => r.계좌번호).filter(Boolean))];
+    let hist = [];
+    for (let i = 0; i < accs.length; i += 200) {
+      const { data, error } = await sb.rpc('app_find_by_accounts', { p_token: DB_SESSION, p_accounts: accs.slice(i, i + 200) });
+      if (run !== _preDupRun) return;           // 그 사이 다시 필터링함 → 이전 결과 버림
+      if (error) throw new Error(error.message);
+      if (!data || !data.ok) throw new Error((data && data.error) || '응답 없음');
+      hist = hist.concat(data.rows || []);
+    }
+    const flagged = analyzePreDup(rows, hist, document.getElementById('todayDate').value);
+    next = { status: 'done', flagged, family: rows.filter(r => r.dupFamily && !r.dupFlags.length).length, noAcc: rows.filter(r => !r.계좌번호).length };
+  } catch (e) {
+    if (run !== _preDupRun) return;
+    next = { status: 'failed', error: e.message || String(e) };
+  }
+  state.preDup = next;
+  dbgLog(`[입금전 중복확인] ${next.status === 'done' ? `확인필요 ${next.flagged.length}건 / 전체 ${rows.length}건` : '실패: ' + next.error}`);
+  renderPreDup();
+  renderTable();
+  if (next.status === 'failed' || next.flagged.length) openPreDupModal();
+}
+
+function preDupTable(flagged) {
+  const src = { jajeom:'자점', hyeomnyeok:'협력', gaetong:'개통', daesung:'대성' };
+  return `<div class="table-wrap"><table>
+    <thead><tr><th>구분</th><th>고객명</th><th>예금주</th><th>계좌번호</th><th>이번 금액</th><th>상부점</th><th>확인할 내용</th></tr></thead>
+    <tbody>${flagged.map(r => `<tr>
+      <td><span class="badge badge-gray">${src[r.source] || escHtml(r.source)}</span></td>
+      <td><b>${escHtml(r.고객명)}</b></td>
+      <td>${escHtml(r.수취인)}</td>
+      <td class="mono">${escHtml(r.계좌번호)}</td>
+      <td class="mono" style="font-weight:700">${r.금액.toLocaleString()}</td>
+      <td>${escHtml(r.상부점)}</td>
+      <td><div class="dup-line">${r.dupFlags.map(f => `<span class="badge badge-red">${f.type}</span> ${escHtml(f.msg)}`).join('<br>')}</div></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+function renderPreDup() {
+  const el = document.getElementById('preDupArea');
+  const d = state.preDup;
+  const box = (cls, html) => `<div class="alert ${cls}" style="margin-bottom:8px"><span>${html}</span></div>`;
+  const extra = [d.family ? `가족계좌 ${d.family}건은 정상으로 봤어요` : '', d.noAcc ? `계좌 없는 ${d.noAcc}건은 확인 못 했어요` : ''].filter(Boolean).join(' · ');
+  if (d.status === 'running') el.innerHTML = box('alert-info', '🔍 과거 입금내역과 대조하는 중…');
+  else if (d.status === 'failed') el.innerHTML = box('alert-red', `❌ <b>중복확인을 못 했어요.</b> ${escHtml(d.error)} <button class="page-btn" onclick="runPreDupCheck()">다시 확인</button>`);
+  else if (d.status === 'done' && d.flagged.length) el.innerHTML = box('alert-red', `🚨 <b>입금 전 확인 필요 ${d.flagged.length}건</b> — 중복입금·이상징후가 있어요. ${extra}`) + preDupTable(d.flagged);
+  else if (d.status === 'done') el.innerHTML = box('alert-info', `✅ <b>중복입금 의심 건이 없어요.</b> ${extra}`);
+  else el.innerHTML = '';
+}
+
+function openPreDupModal() {
+  const d = state.preDup, m = document.getElementById('preDupModal');
+  const failed = d.status === 'failed';
+  m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">
+    <h3>${failed ? '❌ 중복입금 확인을 못 했어요' : `🚨 중복입금 확인하세요 — ${d.flagged.length}건`}</h3>
+    <div class="msg-text">${failed ? `${escHtml(d.error)}<br>이 상태로 입금하면 중복을 걸러낼 수 없어요.` : '아직 입금 전이에요. 아래 건을 확인하고, 중복이면 이체 파일에서 빼주세요.'}</div>
+    ${failed ? '<div style="height:16px"></div>' : preDupTable(d.flagged)}
+    <div class="btn-row" style="justify-content:flex-end">
+      ${failed ? '<button class="btn btn-outline" onclick="runPreDupCheck()">다시 확인</button>' : ''}
+      <button class="btn btn-primary" onclick="document.getElementById('preDupModal').style.display='none'">확인했어요</button>
+    </div>
+  </div>`;
+  m.style.display = 'flex';
+}
+
+// 다운로드 직전 한 번 더 확인 (받으려는 파일에 들어가는 건만)
+function confirmPreDup(rows) {
+  const d = state.preDup;
+  if (d.status === 'running') { alert('중복입금 확인이 아직 끝나지 않았어요. 잠시 후 다시 눌러주세요.'); return false; }
+  if (d.status === 'failed') return confirm('⚠️ 중복입금 확인을 못 한 상태입니다.\n그래도 다운로드할까요?');
+  const f = rows.filter(r => (r.dupFlags || []).length);
+  if (!f.length) return true;
+  return confirm(`🚨 이 파일에 중복·이상징후 ${f.length}건이 들어있습니다.\n\n` +
+    f.slice(0, 10).map(r => `· ${r.고객명} ${r.금액.toLocaleString()}원 — ${[...new Set(r.dupFlags.map(x => x.type))].join(', ')}`).join('\n') +
+    (f.length > 10 ? `\n  외 ${f.length - 10}건` : '') + '\n\n그대로 다운로드할까요?');
+}
+
+// ============================================================
+// 확장앱 버전 확인 → 최신이 아니면 오른쪽 아래 알림 (업데이트할 때까지 반복)
+// 최신버전 기준 = extension/manifest.json (확장앱 버전만 올리면 자동으로 알림이 뜸)
+// ============================================================
+const EXT_SNOOZE_MIN = 10;      // '나중에'를 눌러도 이 시간 뒤 다시 알림
+let _extSnoozeUntil = 0;
+
+function verNewer(a, b) {
+  const x = s(a).split('.').map(Number), y = s(b).split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d > 0;
+  }
+  return false;
+}
+
+async function checkExtension() {
+  const chip = document.getElementById('extChip'), toast = document.getElementById('extToast');
+  let latest = '';
+  try { latest = (await (await fetch('extension/manifest.json?t=' + Date.now(), { cache: 'no-store' })).json()).version || ''; } catch (e) {}
+  // 3.1 이하는 버전을 알려주지 않으므로 버튼 유무로 구분
+  const cur = document.documentElement.dataset.saeumpumExt || (document.getElementById('saeumpum-ext-btn') ? '3.1' : '');
+  const hide = () => { toast.style.display = 'none'; };
+
+  if (!latest) { chip.className = 'ext-chip'; chip.textContent = cur ? `확장앱 v${cur}` : '확장앱 버전 확인 실패'; hide(); return; }
+  if (cur && !verNewer(latest, cur)) { chip.className = 'ext-chip ok'; chip.textContent = `✓ 확장앱 v${cur} 최신`; hide(); return; }
+
+  chip.className = 'ext-chip bad';
+  chip.textContent = cur ? `확장앱 업데이트 필요 (v${latest})` : '확장앱 미설치';
+  if (Date.now() < _extSnoozeUntil) return;
+  toast.innerHTML = `
+    <h4>${cur ? '🔔 확장앱이 업데이트됐어요' : '🔔 확장앱을 설치해주세요'}</h4>
+    <p>${cur ? `지금 v${escHtml(cur)} → 최신 v${escHtml(latest)}` : `workline 가져오기에 필요해요 (최신 v${escHtml(latest)})`}</p>
+    <ol>
+      <li>아래 버튼으로 파일을 받아 압축 풀기</li>
+      ${cur ? '<li>기존 확장앱 폴더에 덮어쓰기</li><li>주소창에 <b>whale://extensions</b> → 확장앱의 새로고침(↻)</li>'
+            : '<li>주소창에 <b>whale://extensions</b> → 개발자 모드 켜기</li><li>압축해제된 확장앱 설치 → 압축 푼 폴더 선택</li>'}
+      <li>이 페이지 새로고침(F5)</li>
+    </ol>
+    <div class="btn-row">
+      <a class="btn btn-primary" style="text-decoration:none" href="saeumpum-whale-extension.zip?v=${encodeURIComponent(latest)}" download="saeumpum-whale-extension.zip">⬇️ v${escHtml(latest)} 받기</a>
+      <button class="btn btn-outline" onclick="snoozeExtToast()">나중에</button>
+    </div>`;
+  toast.style.display = 'block';
+}
+function snoozeExtToast() {
+  _extSnoozeUntil = Date.now() + EXT_SNOOZE_MIN * 60000;
+  document.getElementById('extToast').style.display = 'none';
+}
+setTimeout(checkExtension, 2000);               // 확장앱이 붙을 시간을 준 뒤 첫 확인
+setInterval(checkExtension, 60000);
+
 // 메인 앱 표시
 function showMainApp(username) {
   document.getElementById('loginScreen').style.display = 'none';
@@ -3107,7 +3283,7 @@ function showMainApp(username) {
   if (lbl) lbl.textContent = '👤 ' + username;
   if (bar) bar.style.display = 'flex';
   // 날짜 기본값 세팅
-  const today = new Date().toISOString().slice(0,10);
+  const today = fmt(new Date());  // 로컬 날짜 (toISOString은 UTC라 오전 9시 전엔 전날로 잡힘)
   ['dupDate','saveDate'].forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = today;

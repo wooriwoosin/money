@@ -4,12 +4,32 @@
   if (window.__saeumpumExtBtn) return;
   window.__saeumpumExtBtn = true;
 
+  // 설치된 확장앱 버전을 페이지에 알림 → 앱이 최신버전인지 확인하고 업데이트 알림을 띄움
+  var VER = chrome.runtime.getManifest().version;
+  function newer(a, b) { // a가 b보다 높은 버전인가
+    var x = String(a || '0').split('.'), y = String(b || '0').split('.');
+    for (var i = 0; i < Math.max(x.length, y.length); i++) {
+      var d = (Number(x[i]) || 0) - (Number(y[i]) || 0);
+      if (d) return d > 0;
+    }
+    return false;
+  }
+  var root = document.documentElement;
+  if (newer(VER, root.dataset.saeumpumExt)) root.dataset.saeumpumExt = VER;
+
   function addBtn() {
-    if (document.getElementById('saeumpum-ext-btn') || !document.body) return;
+    if (!document.body) return;
+    var old = document.getElementById('saeumpum-ext-btn');
+    if (old) {
+      // 구버전 확장앱이 같이 깔려있으면 최신버전 버튼으로 교체
+      if (!newer(VER, old.dataset.ver)) return;
+      old.remove();
+    }
     var b = document.createElement('button');
     b.id = 'saeumpum-ext-btn';
+    b.dataset.ver = VER;
     b.textContent = '📥 workline 가져오기';
-    b.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483647;background:#0969da;color:#fff;border:0;border-radius:24px;padding:12px 20px;font:14px/1 sans-serif;font-weight:700;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;';
+    b.style.cssText = 'position:fixed;bottom:20px;right:20px;z-index:2147483647;background:#e25b93;color:#fff;border:0;border-radius:24px;padding:12px 20px;font:14px/1 sans-serif;font-weight:700;box-shadow:0 4px 14px rgba(226,91,147,.4);cursor:pointer;';
     b.onclick = start;
     document.body.appendChild(b);
   }
@@ -20,7 +40,7 @@
   function sp(t) {
     if (!prog) {
       prog = document.createElement('div');
-      prog.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;background:#0969da;color:#fff;padding:10px 16px;border-radius:6px;font:13px sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3);';
+      prog.style.cssText = 'position:fixed;top:10px;right:10px;z-index:2147483647;background:#e25b93;color:#fff;padding:10px 16px;border-radius:6px;font:13px sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3);';
       document.body.appendChild(prog);
     }
     prog.textContent = t;
