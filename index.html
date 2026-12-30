@@ -2486,7 +2486,7 @@ function renderTable() {
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
       return `<span class="badge ${cls}" title="${w.msg}">${w.type}</span>`;
-    }).concat(r.accInfo ? [`<span class="badge ${r.accInfo.focus ? 'badge-red' : 'badge-yellow'}" title="${escHtml(r.accInfo.tags.join(', '))}">같은 계좌 ${r.accInfo.count}회</span>`] : []).join(' ');
+    }).concat(r.accInfo && r.accInfo.focus ? [`<span class="badge badge-red" title="${escHtml(r.accInfo.tags.join(', '))}">같은 계좌 ${r.accInfo.count}회</span>`] : []).join(' ');
 
     // 상부점 배지 색상
     const sangbuBadge = r.상부점 === '확인필요' ? 'badge-red' :
@@ -3072,9 +3072,10 @@ async function checkDuplicateClient(payments, payDate) {
 // ============================================================
 // 입금 전 계좌 확인 (필터링 직후 자동 실행)
 // 목적: 한 계좌로 유독 여러 번 입금되는 건(횡령 의심)을 입금 전에 발견
-//  - 가족 명의·집+가게 설치처럼 정상인 경우도 있으므로 자동 제외하지 않고 담당자가 판단
+//  - 가족 명의·집+가게 설치로 3회까지는 흔함 → 4회부터 알림, 2~3회는 접어서 참고로만 표시
+//  - 자동 제외하지 않고 담당자가 판단
 // ============================================================
-const ACC_FOCUS_COUNT = 3;   // 이번 입금 포함 이 횟수 이상이면 '집중 계좌'(빨강)
+const ACC_FOCUS_COUNT = 4;   // 이번 입금 포함 이 횟수 이상이면 알림
 let _preDupRun = 0;
 state.preDup = { status: 'none' };   // none | running | done | failed
 
@@ -3157,7 +3158,7 @@ async function runPreDupCheck() {
   dbgLog(`[입금전 계좌확인] ${next.status === 'done' ? `집중 ${next.focus}개 / 반복 ${next.groups.length}개 계좌` : '실패: ' + next.error}`);
   renderPreDup();
   renderTable();
-  if (next.status === 'failed' || next.groups.length) openPreDupModal();
+  if (next.status === 'failed' || next.focus) openPreDupModal();
 }
 
 function preDupTable(groups) {
@@ -3176,28 +3177,31 @@ function preDupTable(groups) {
 }
 
 function preDupSummary(d) {
-  return `한 계좌에 <b>${ACC_FOCUS_COUNT}회 이상 ${d.focus}개</b>, 2회 ${d.groups.length - d.focus}개 (이번 입금 포함, 최근 2년)` +
-    (d.noAcc ? ` · 계좌 없는 ${d.noAcc}건은 확인 못 했어요` : '');
+  return `한 계좌에 <b>${ACC_FOCUS_COUNT}회 이상 입금 ${d.focus}개</b> (이번 입금 포함, 최근 2년)` + preDupNoAcc(d);
 }
+function preDupNoAcc(d) { return d.noAcc ? ` · 계좌 없는 ${d.noAcc}건은 확인 못 했어요` : ''; }
 
 function renderPreDup() {
   const el = document.getElementById('preDupArea');
   const d = state.preDup;
   const box = (cls, html) => `<div class="alert ${cls}" style="margin-bottom:8px"><span>${html}</span></div>`;
-  if (d.status === 'running') el.innerHTML = box('alert-info', '🔍 계좌별 과거 입금내역을 확인하는 중…');
-  else if (d.status === 'failed') el.innerHTML = box('alert-red', `❌ <b>계좌 확인을 못 했어요.</b> ${escHtml(d.error)} <button class="page-btn" onclick="runPreDupCheck()">다시 확인</button>`);
-  else if (d.status === 'done' && d.groups.length) el.innerHTML = box(d.focus ? 'alert-red' : 'alert-warn', `🚨 <b>반복 입금 계좌</b> — ${preDupSummary(d)}`) + preDupTable(d.groups);
-  else if (d.status === 'done') el.innerHTML = box('alert-info', `✅ <b>반복 입금되는 계좌가 없어요.</b>${d.noAcc ? ` 계좌 없는 ${d.noAcc}건은 확인 못 했어요` : ''}`);
-  else el.innerHTML = '';
+  if (d.status === 'running') { el.innerHTML = box('alert-info', '🔍 계좌별 과거 입금내역을 확인하는 중…'); return; }
+  if (d.status === 'failed') { el.innerHTML = box('alert-red', `❌ <b>계좌 확인을 못 했어요.</b> ${escHtml(d.error)} <button class="page-btn" onclick="runPreDupCheck()">다시 확인</button>`); return; }
+  if (d.status !== 'done') { el.innerHTML = ''; return; }
+  const minor = d.groups.filter(g => !g.focus);
+  el.innerHTML = (d.focus
+      ? box('alert-red', `🚨 <b>반복 입금 계좌</b> — ${preDupSummary(d)}`) + preDupTable(d.groups.filter(g => g.focus))
+      : box('alert-info', `✅ <b>한 계좌에 ${ACC_FOCUS_COUNT}회 이상 입금되는 건이 없어요.</b>${preDupNoAcc(d)}`)) +
+    (minor.length ? `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12px;color:var(--text2)">참고: 2~${ACC_FOCUS_COUNT - 1}회 입금 계좌 ${minor.length}개</summary><div style="margin-top:8px">${preDupTable(minor)}</div></details>` : '');
 }
 
 function openPreDupModal() {
   const d = state.preDup, m = document.getElementById('preDupModal');
   const failed = d.status === 'failed';
   m.innerHTML = `<div class="modal-box" role="dialog" aria-modal="true">
-    <h3>${failed ? '❌ 계좌 확인을 못 했어요' : '🚨 같은 계좌로 반복 입금되는 건이 있어요'}</h3>
+    <h3>${failed ? '❌ 계좌 확인을 못 했어요' : `🚨 한 계좌로 ${ACC_FOCUS_COUNT}회 이상 입금되는 건이 있어요`}</h3>
     <div class="msg-text">${failed ? `${escHtml(d.error)}<br>이 상태로는 한 계좌에 몰린 입금을 찾을 수 없어요.` : `${preDupSummary(d)}<br>가족 명의나 추가 설치(집·가게)일 수 있으니 어떤 건인지 확인해주세요. 이체 파일에서 자동으로 빠지지 않아요.`}</div>
-    ${failed ? '<div style="height:16px"></div>' : preDupTable(d.groups)}
+    ${failed ? '<div style="height:16px"></div>' : preDupTable(d.groups.filter(g => g.focus))}
     <div class="btn-row" style="justify-content:flex-end">
       ${failed ? '<button class="btn btn-outline" onclick="runPreDupCheck()">다시 확인</button>' : ''}
       <button class="btn btn-primary" onclick="document.getElementById('preDupModal').style.display='none'">확인했어요</button>
