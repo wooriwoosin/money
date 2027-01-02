@@ -2355,11 +2355,9 @@ function happycallWarning(row) {
   const isSeller = /^[■□]/.test(s(row['협력점']).trim()) || route.includes('판매점');
   if (!isSeller && route.includes('협력점') && !isTechDept(row)) return null;
   const flat = status.replace(/\s/g,'');
-  if (flat.includes('해피콜완료')) return null;
-  const kind = isSeller ? '판매점' : '자점';
-  return flat.includes('해피콜생략')
-    ? { type: `${kind} 해피콜 생략`, msg: '해피콜 생략 건 — 지급해도 되는지 확인' }
-    : { type: `${kind} 해피콜 미완료`, msg: `고객인증 '${status || '없음'}' — 해피콜 완료 전 지급 불가` };
+  // 생략 = 민원·추가지급이거나 이미 처리된 건 → 정상으로 봄
+  if (flat.includes('해피콜완료') || flat.includes('해피콜생략')) return null;
+  return { type: `${isSeller ? '판매점' : '자점'} 해피콜 미완료`, msg: `고객인증 '${status || '없음'}' — 해피콜 완료 전 지급 불가` };
 }
 const isHappycallBlocked = r => r.warnings.some(w => w.type.includes('해피콜 미완료'));
 
