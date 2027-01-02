@@ -1467,6 +1467,17 @@ function downloadExtraExcel(type) {
 // ============================================================
 // 날짜
 // ============================================================
+let _autoDates = null;
+// 창을 켜둔 채 날짜가 바뀌면 기준일도 오늘로 갱신 (직접 바꾼 날짜는 그대로 둠)
+function rollDates() {
+  if (!_autoDates || fmt(new Date()) === _autoDates.todayDate) return;
+  const same = ['todayDate', 'sundayDate'].every(id => document.getElementById(id).value === _autoDates[id]);
+  if (same) initDates();
+}
+setInterval(rollDates, 30000);
+document.addEventListener('visibilitychange', rollDates);
+window.addEventListener('focus', rollDates);
+
 function initDates() {
   const today = new Date();
   const pad = n => String(n).padStart(2,'0');
@@ -1476,7 +1487,9 @@ function initDates() {
   const dow = today.getDay();
   const sunday = new Date(today);
   sunday.setDate(today.getDate() + (dow === 0 ? 7 : 7 - dow));
-  document.getElementById('sundayDate').value = fmt(sunday);
+  // 일요일 당일은 오늘이 '이번 주 일요일' (확장앱이 이 날짜로 협력 건을 가져옴)
+  document.getElementById('sundayDate').value = dow === 0 ? fmt(today) : fmt(sunday);
+  _autoDates = { todayDate: fmt(today), sundayDate: document.getElementById('sundayDate').value };
   // 검증탭 날짜도 동기화
   const vt = document.getElementById('vTodayDate');
   const vs = document.getElementById('vSundayDate');
@@ -1735,8 +1748,11 @@ function applyWorkline() {
   try { parsed = JSON.parse(ta.value); } catch (e) {}
   ta.value = '';
   const n = importWorklinePayload(parsed);
-  if (!n) { alert('workline에서 가져온 자점/협력/개통 데이터가 0건입니다.\nworkline 조회 결과를 확인해주세요.'); return; }
-  alert(`workline 가져오기 완료! (${n}건)\n이제 '필터링 & 미리보기'를 누르세요.`);
+  const cnt = k => ((parsed && parsed[k]) || []).length;
+  const info = `기준일 ${document.getElementById('todayDate').value} · 협력 ${document.getElementById('sundayDate').value}\n` +
+    `자점 ${cnt('jajeom')}건 · 협력 ${cnt('hyeomnyeok')}건 · 개통 ${cnt('gaetong')}건`;
+  if (!n) { alert(`workline에서 가져온 자점/협력/개통 데이터가 0건입니다.\n${info}`); return; }
+  alert(`workline 가져오기 완료!\n${info}\n이제 '필터링 & 미리보기'를 누르세요.`);
 }
 
 function checkVerifyReady() {

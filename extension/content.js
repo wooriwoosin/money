@@ -72,7 +72,9 @@
       else if (m.type === 'error') { finished = true; rp(); alert('workline 가져오기 오류:\n' + m.error); try { port.disconnect(); } catch (e) {} reset(); }
     });
     port.onDisconnect.addListener(function () { if (!finished) { rp(); alert('확장앱 연결이 끊겼어요. 다시 시도해주세요.'); reset(); } });
-    port.postMessage({ action: 'fetch' });
+    // 화면의 기준일(오늘 날짜 / 이번 주 일요일)로 가져옴
+    function val(id) { var el = document.getElementById(id); return el ? el.value : ''; }
+    port.postMessage({ action: 'fetch', today: val('todayDate'), sunday: val('sundayDate') });
   }
 
   function apply(payload) {
