@@ -1846,6 +1846,10 @@ function rowToTransfer(row, source) {
       warnings.push({ type: '접수경로 오류', msg: `■/□ 협력점인데 접수경로='${gyeonno}' (판매점이어야 함)` });
     }
 
+    // 자점·판매점 해피콜 미완료 경고
+    const hcWarn = happycallWarning(row);
+    if (hcWarn) warnings.push(hcWarn);
+
     // 우신기술사업부인데 접수경로가 '우신현장'이 아니면 경고
     const routeWarn = techRouteWarning(row);
     if (routeWarn) warnings.push(routeWarn);
@@ -2062,7 +2066,9 @@ function processAndGenerate() {
 
   const msg = document.getElementById('generateMsg');
   const gcCnt = (state.gaetongCheck || []).length;
+  const hcCnt = warnRows.filter(isHappycallBlocked).length;
   msg.textContent = `총 ${result.length}건 추출 (경고 ${warnRows.length}건` +
+    (hcCnt ? `, 해피콜 미완료 ${hcCnt}건` : '') +
     (gcCnt ? `, 개통확인 필요 ${gcCnt}건` : '') +
     (state.statusCheck.length ? `, 개통상태확인 ${state.statusCheck.length}건` : '') +
     (state.routeCheck.length ? `, 판매경로 확인 ${state.routeCheck.length}건` : '') + `)`;
@@ -2341,6 +2347,22 @@ const DAESUNG_KEYS = ['인덕원스노우안과'];
 function isTechDept(row) {
   return s(row['협력점']).includes('우신기술사업부') || s(row['상부점']).includes('우신기술사업부');
 }
+// 자점·판매점은 고객인증이 '2.해피콜 완료'여야 사은품 지급 가능 (협력점·대성은 대상 아님)
+//  - 판매점: 협력점명 앞에 ■/□ 또는 접수경로 '판매점'  - 자점: 접수경로가 협력점이 아닌 나머지 + 우신기술사업부
+function happycallWarning(row) {
+  if (isDaesung(row)) return null;
+  const route = s(row['접수경로']).trim(), status = s(row['고객인증']).trim();
+  const isSeller = /^[■□]/.test(s(row['협력점']).trim()) || route.includes('판매점');
+  if (!isSeller && route.includes('협력점') && !isTechDept(row)) return null;
+  const flat = status.replace(/\s/g,'');
+  if (flat.includes('해피콜완료')) return null;
+  const kind = isSeller ? '판매점' : '자점';
+  return flat.includes('해피콜생략')
+    ? { type: `${kind} 해피콜 생략`, msg: '해피콜 생략 건 — 지급해도 되는지 확인' }
+    : { type: `${kind} 해피콜 미완료`, msg: `고객인증 '${status || '없음'}' — 해피콜 완료 전 지급 불가` };
+}
+const isHappycallBlocked = r => r.warnings.some(w => w.type.includes('해피콜 미완료'));
+
 function techRouteWarning(row) {
   const route = s(row['접수경로']).trim();
   if (!isTechDept(row) || route.replace(/\s/g,'').includes('우신현장')) return null;
@@ -2408,7 +2430,9 @@ function renderPreview() {
   const warns = state.warns;
   const statusCheck = state.statusCheck || [];
   const routeCheck = state.routeCheck || [];
-  const allWarns = warns.concat(statusCheck, routeCheck);
+  // 해피콜 미완료(지급 불가) 건을 맨 위에 표시
+  const happycall = warns.filter(isHappycallBlocked);
+  const allWarns = happycall.concat(warns.filter(r => !isHappycallBlocked(r)), statusCheck, routeCheck);
 
   const cnt = {
     jajeom: data.filter(r=>r.source==='jajeom').length,
@@ -2453,6 +2477,7 @@ function renderPreview() {
     warnSection.style.display = 'block';
     document.getElementById('warnSummary').innerHTML =
       `⚠️ 확인 필요 <b>${allWarns.length}건</b> — 대량이체 포함 ${warns.length}건` +
+      (happycall.length ? ` · <b style="color:var(--red)">[자점/판매점 해피콜 미완료] ${happycall.length}건 (지급 불가)</b>` : '') +
       (statusCheck.length ? ` · <b style="color:var(--red)">[개통상태확인] ${statusCheck.length}건 (이체 제외)</b>` : '') +
       (routeCheck.length ? ` · <b style="color:var(--red)">[판매경로 확인] ${routeCheck.length}건 (이체 제외)</b>` : '') +
       `. 수기 검토 후 처리하세요.`;
@@ -2469,6 +2494,7 @@ function renderPreview() {
                    w.type === '접수경로 오류'       ? 'badge-red' :
                    w.type === '개인계좌 확인요청'    ? 'badge-red' :
                    w.type === '판매경로 확인'       ? 'badge-red' :
+                   w.type.includes('해피콜 미완료') ? 'badge-red' :
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
         return `<span class="badge ${cls}">${w.type}</span> <span style="color:var(--text2);font-size:11px">${w.msg}</span>`;
@@ -2514,6 +2540,7 @@ function renderTable() {
                    w.type === '접수경로 오류'       ? 'badge-red' :
                    w.type === '개인계좌 확인요청'    ? 'badge-red' :
                    w.type === '판매경로 확인'       ? 'badge-red' :
+                   w.type.includes('해피콜 미완료') ? 'badge-red' :
                    w.type === '확인필요'           ? 'badge-yellow' :
                    w.type.includes('상부점')       ? 'badge-red' : 'badge-yellow';
       return `<span class="badge ${cls}" title="${w.msg}">${w.type}</span>`;
@@ -2583,6 +2610,7 @@ function makeSheet(rows, bankMemo) {
 function downloadExcel(targetSangbu) {
   if (!state.filtered.length) return;
   if (!confirmPreDup()) return;
+  if (!confirmHappycall(state.filtered.filter(r => targetSangbu === 'all' || r.상부점 === targetSangbu))) return;
   const todayStr = document.getElementById('todayDate').value.replace(/-/g,'');
 
   // 통장표시 값 결정
@@ -3246,6 +3274,15 @@ function confirmPreDup() {
   if (state.preDup.status === 'running') { alert('계좌 확인이 아직 끝나지 않았어요. 잠시 후 다시 눌러주세요.'); return false; }
   if (state.preDup.status === 'failed') return confirm('⚠️ 반복 입금 계좌를 확인하지 못한 상태입니다.\n그래도 다운로드할까요?');
   return true;
+}
+
+// 해피콜 미완료 건이 든 파일을 받을 때 한 번 더 확인 (리스트에는 남아 있으므로)
+function confirmHappycall(rows) {
+  const b = rows.filter(isHappycallBlocked);
+  if (!b.length) return true;
+  return confirm(`📞 이 파일에 해피콜 미완료 ${b.length}건이 들어있습니다. (지급하면 안 되는 건)\n\n` +
+    b.slice(0, 10).map(r => `· ${r.고객명} ${r.금액.toLocaleString()}원 — ${r.협력점}`).join('\n') +
+    (b.length > 10 ? `\n  외 ${b.length - 10}건` : '') + '\n\n그대로 다운로드할까요?');
 }
 
 // ============================================================
